@@ -1272,10 +1272,11 @@ class UlogImportConfig(ImportConfigBase):
         if proto.HasField("relative_start_time"):
             relative_start_time = to_timestamp_nanos(proto.relative_start_time)
 
-        # Unspecified means FAIL_ON_ERROR on the server.
+        # The server treats an unspecified policy (0) as FAIL_ON_ERROR.
         parse_error_policy = (
-            UlogParseErrorPolicy._from_proto_or_none(proto.parse_error_policy)
-            or UlogParseErrorPolicy.FAIL_ON_ERROR
+            UlogParseErrorPolicy(proto.parse_error_policy)
+            if proto.parse_error_policy
+            else UlogParseErrorPolicy.FAIL_ON_ERROR
         )
 
         data = [
@@ -1506,10 +1507,11 @@ class McapImportConfig(ImportConfigBase):
         if proto.HasField("relative_start_time"):
             relative_start_time = to_timestamp_nanos(proto.relative_start_time)
 
-        # Unspecified means FAIL_ON_ERROR on the server.
+        # The server treats an unspecified policy (0) as FAIL_ON_ERROR.
         parse_error_policy = (
-            McapParseErrorPolicy._from_proto_or_none(proto.parse_error_policy)
-            or McapParseErrorPolicy.FAIL_ON_ERROR
+            McapParseErrorPolicy(proto.parse_error_policy)
+            if proto.parse_error_policy
+            else McapParseErrorPolicy.FAIL_ON_ERROR
         )
 
         mode = proto.complex_types_import_mode
