@@ -1314,8 +1314,10 @@ class TestDataImportStatus:
             == DataImportStatus.UNSPECIFIED
         )
 
-    def test_unknown_future_value_falls_back_to_unspecified(self):
-        assert DataImportStatus.from_proto(100) == DataImportStatus.UNSPECIFIED
+    def test_unknown_future_value_keeps_raw_value(self):
+        status = DataImportStatus.from_proto(100)
+        assert status.name == "UNKNOWN_100"
+        assert status.value == "100"
 
 
 class TestDataImportFromProto:

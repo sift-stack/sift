@@ -14,13 +14,12 @@ managed through methods on a key instance.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import TYPE_CHECKING, Union
 
 from pydantic import BaseModel
 from sift.resource_attribute.v1 import resource_attribute_pb2 as ra_pb
 
-from sift_client.sift_types._base import BaseType, ModelUpdate
+from sift_client.sift_types._base import BaseType, ModelUpdate, SiftEnum
 
 if TYPE_CHECKING:
     from sift_client.client import SiftClient
@@ -29,7 +28,7 @@ if TYPE_CHECKING:
     from sift_client.sift_types.run import Run
 
 
-class ResourceAttributeValueType(Enum):
+class ResourceAttributeValueType(SiftEnum):
     """Value type of a resource attribute key."""
 
     ENUM = ra_pb.RESOURCE_ATTRIBUTE_KEY_TYPE_ENUM
@@ -38,7 +37,7 @@ class ResourceAttributeValueType(Enum):
     SET_OF_ENUM = ra_pb.RESOURCE_ATTRIBUTE_KEY_TYPE_SET_OF_ENUM
 
 
-class ResourceAttributeEntityType(Enum):
+class ResourceAttributeEntityType(SiftEnum):
     """Kind of Sift resource a resource attribute can be assigned to."""
 
     ASSET = ra_pb.RESOURCE_ATTRIBUTE_ENTITY_TYPE_ASSET

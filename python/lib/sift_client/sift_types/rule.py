@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -14,6 +13,8 @@ from sift.rules.v1.rules_pb2 import (
     UpdateActionRequest,
     WebhookActionConfiguration,
 )
+
+from sift_client.sift_types._base import SiftEnum
 
 # Extract nested class.
 ChannelReferencesEntry = CalculatedChannelConfig.ChannelReferencesEntry
@@ -243,7 +244,7 @@ class RuleUpdate(RuleCreateUpdateBase, ModelUpdate[RuleProto]):
         proto_msg.rule_id = self._resource_id
 
 
-class RuleActionType(Enum):
+class RuleActionType(SiftEnum):
     """Enum for rule action kinds."""
 
     UNSPECIFIED = ActionKind.ACTION_KIND_UNSPECIFIED  # 0
@@ -268,7 +269,7 @@ class RuleActionType(Enum):
         return cls(int(val))
 
 
-class RuleAnnotationType(Enum):
+class RuleAnnotationType(SiftEnum):
     """Enum for rule annotation types."""
 
     UNSPECIFIED = 0

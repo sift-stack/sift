@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel
@@ -24,6 +23,7 @@ from sift_client.sift_types._base import (
     ModelCreate,
     ModelCreateUpdateBase,
     ModelUpdate,
+    SiftEnum,
 )
 from sift_client.sift_types.calculated_channel import CalculatedChannel  # noqa: TC001
 from sift_client.sift_types.rule import Rule  # noqa: TC001
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from sift_client.sift_types.user import User
 
 
-class FunctionDataType(Enum):
+class FunctionDataType(SiftEnum):
     """Enum for the data type of a function input or output."""
 
     UNSPECIFIED = FunctionDataTypeProto.FUNCTION_DATA_TYPE_UNSPECIFIED  # 0

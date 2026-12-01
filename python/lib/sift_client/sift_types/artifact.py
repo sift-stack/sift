@@ -39,6 +39,7 @@ from sift_client.sift_types._base import (
     ModelCreate,
     ModelCreateUpdateBase,
     ModelUpdate,
+    SiftEnum,
 )
 from sift_client.util.metadata import metadata_dict_to_proto, metadata_proto_to_dict
 
@@ -49,7 +50,7 @@ if TYPE_CHECKING:
     from sift_client.sift_types.user import User
 
 
-class ArtifactType(Enum):
+class ArtifactType(SiftEnum):
     """How the Sift app presents an artifact's file."""
 
     FILE = ArtifactStorageClassProto.ARTIFACT_STORAGE_CLASS_FILE  # 1
@@ -58,7 +59,7 @@ class ArtifactType(Enum):
     """Bytes in a remote file that the Sift app offers only as a download."""
 
 
-class ArtifactCreatedVia(Enum):
+class ArtifactCreatedVia(SiftEnum):
     """The surface that wrote an artifact."""
 
     AGENT = ArtifactCreatedViaProto.ARTIFACT_CREATED_VIA_AGENT  # 1
@@ -66,7 +67,7 @@ class ArtifactCreatedVia(Enum):
     UPLOAD = ArtifactCreatedViaProto.ARTIFACT_CREATED_VIA_UPLOAD  # 3
 
 
-class ArtifactLinkRelation(Enum):
+class ArtifactLinkRelation(SiftEnum):
     """How a link relates an artifact version to another entity.
 
     `ATTACHED_TO` links carry forward to each new version. `SOURCE` and `DERIVED_FROM`
@@ -81,7 +82,7 @@ class ArtifactLinkRelation(Enum):
     """Another artifact this one was derived from."""
 
 
-class ArtifactEntityType(Enum):
+class ArtifactEntityType(SiftEnum):
     """The kind of entity an artifact link points at."""
 
     CONVERSATION = ArtifactEntityTypeProto.ARTIFACT_ENTITY_TYPE_CONVERSATION  # 1
@@ -96,11 +97,10 @@ EnumT = TypeVar("EnumT", bound=Enum)
 
 
 def _enum_or_none(enum_cls: type[EnumT], value: int) -> EnumT | None:
-    """Map a proto enum value to `enum_cls`, or None for a value the client does not model."""
-    try:
-        return enum_cls(value)
-    except ValueError:
+    """Map a proto enum value to `enum_cls`, or None for the unspecified value 0."""
+    if not value:
         return None
+    return enum_cls(value)
 
 
 class ArtifactLink(BaseModel):
@@ -207,7 +207,8 @@ class Artifact(BaseType[ArtifactDetailsProto, "Artifact"]):
     created_by_user_id: str
     created_date: datetime
     artifact_type: ArtifactType | None
-    """None for a storage class the client does not model."""
+    """None when the storage class is unspecified. A storage class the client does not
+    model decodes to an `UNKNOWN_<value>` member."""
     created_via: ArtifactCreatedVia | None
     current_version_id: str
     """The ID of the artifact's latest version."""

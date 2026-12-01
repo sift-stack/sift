@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import warnings
 from datetime import datetime, timezone
-from enum import Enum
 from typing import TYPE_CHECKING, ClassVar
 
 import pandas as pd  # noqa: TC002
@@ -36,6 +35,7 @@ from sift_client.sift_types._base import (
     ModelCreate,
     ModelCreateUpdateBase,
     ModelUpdate,
+    SiftEnum,
 )
 from sift_client.sift_types._mixins.file_attachments import FileAttachmentsMixin
 from sift_client.sift_types._mixins.simulated import SimulatedMixin
@@ -50,7 +50,7 @@ if TYPE_CHECKING:
     from sift_client.client import SiftClient
 
 
-class TestStatus(Enum):
+class TestStatus(SiftEnum):
     """TestStatus enum."""
 
     UNSPECIFIED = 0
@@ -63,7 +63,7 @@ class TestStatus(Enum):
     SKIPPED = 7
 
 
-class TestStepType(Enum):
+class TestStepType(SiftEnum):
     """TestStepType enum."""
 
     UNSPECIFIED = 0
@@ -73,7 +73,7 @@ class TestStepType(Enum):
     FLOW_CONTROL = 4
 
 
-class TestMeasurementType(Enum):
+class TestMeasurementType(SiftEnum):
     """TestMeasurementType enum."""
 
     UNSPECIFIED = 0

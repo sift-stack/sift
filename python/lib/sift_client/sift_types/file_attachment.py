@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import TYPE_CHECKING
 
 from sift.remote_files.v1.remote_files_pb2 import EntityType
 from sift.remote_files.v1.remote_files_pb2 import RemoteFile as RemoteFileProto
 
-from sift_client.sift_types._base import BaseType, ModelUpdate
+from sift_client.sift_types._base import BaseType, ModelUpdate, SiftEnum
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -18,7 +17,7 @@ if TYPE_CHECKING:
     from sift_client.sift_types.test_report import TestReport, TestStep
 
 
-class RemoteFileEntityType(Enum):
+class RemoteFileEntityType(SiftEnum):
     """Enum for the entity type of a remote file."""
 
     UNSPECIFIED = EntityType.ENTITY_TYPE_UNSPECIFIED  # 0

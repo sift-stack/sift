@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import TYPE_CHECKING, Union
 
 from pydantic import BaseModel
@@ -13,7 +12,7 @@ from sift.jobs.v1.jobs_pb2 import JobStatus as JobStatusProto
 from sift.jobs.v1.jobs_pb2 import JobStatusDetails as JobStatusDetailsProto
 from sift.jobs.v1.jobs_pb2 import JobType as JobTypeProto
 
-from sift_client.sift_types._base import BaseType
+from sift_client.sift_types._base import BaseType, SiftEnum
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -23,7 +22,7 @@ if TYPE_CHECKING:
     from sift_client.sift_types.run import Run
 
 
-class JobType(str, Enum):
+class JobType(str, SiftEnum):
     """Type of job."""
 
     RULE_EVALUATION = "RULE_EVALUATION"
@@ -41,22 +40,29 @@ class JobType(str, Enum):
             JobType.DATA_IMPORT: JobTypeProto.JOB_TYPE_DATA_IMPORT,
             JobType.DATA_EXPORT: JobTypeProto.JOB_TYPE_DATA_EXPORT,
         }
-        return mapping[self]
+        if self in mapping:
+            return mapping[self]
+        # An unknown member from `from_proto` holds the proto number as a string.
+        return int(self.value)
 
     @classmethod
     def from_proto(cls, proto_value: int) -> JobType:
-        """Create from proto enum value."""
+        """Create from proto enum value.
+
+        An unknown value maps to an `UNKNOWN_<value>` member whose value is the proto
+        number as a string.
+        """
         mapping: dict[int, JobType] = {
             JobTypeProto.JOB_TYPE_RULE_EVALUATION: JobType.RULE_EVALUATION,
             JobTypeProto.JOB_TYPE_DATA_IMPORT: JobType.DATA_IMPORT,
             JobTypeProto.JOB_TYPE_DATA_EXPORT: JobType.DATA_EXPORT,
         }
-        if proto_value not in mapping:
-            raise ValueError(f"Unknown JobType proto value: {proto_value}")
-        return mapping[proto_value]
+        if proto_value in mapping:
+            return mapping[proto_value]
+        return cls(str(proto_value))
 
 
-class JobStatus(str, Enum):
+class JobStatus(str, SiftEnum):
     """Status of a job."""
 
     CREATED = "CREATED"
@@ -72,7 +78,11 @@ class JobStatus(str, Enum):
 
     @classmethod
     def from_proto(cls, proto_value: int) -> JobStatus:
-        """Create from proto enum value."""
+        """Create from proto enum value.
+
+        An unknown value maps to an `UNKNOWN_<value>` member whose value is the proto
+        number as a string.
+        """
         mapping: dict[int, JobStatus] = {
             JobStatusProto.JOB_STATUS_CREATED: JobStatus.CREATED,
             JobStatusProto.JOB_STATUS_RUNNING: JobStatus.RUNNING,
@@ -81,9 +91,9 @@ class JobStatus(str, Enum):
             JobStatusProto.JOB_STATUS_CANCELLED: JobStatus.CANCELLED,
             JobStatusProto.JOB_STATUS_CANCEL_REQUESTED: JobStatus.CANCEL_REQUESTED,
         }
-        if proto_value not in mapping:
-            raise ValueError(f"Unknown JobStatus proto value: {proto_value}")
-        return mapping[proto_value]
+        if proto_value in mapping:
+            return mapping[proto_value]
+        return cls(str(proto_value))
 
 
 class DataImportStatusDetails(BaseModel):

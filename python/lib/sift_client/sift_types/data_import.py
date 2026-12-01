@@ -70,14 +70,14 @@ from sift.data_imports.v2.data_imports_pb2 import UlogDataConfig as UlogDataConf
 from sift_client._internal.time import to_timestamp_nanos, to_timestamp_pb
 from sift_client._internal.util.util import caller_stacklevel
 from sift_client.errors import SiftIgnoredInputWarning
-from sift_client.sift_types._base import BaseType
+from sift_client.sift_types._base import BaseType, SiftEnum
 from sift_client.sift_types.channel import ChannelBitFieldElement, ChannelDataType
 
 if TYPE_CHECKING:
     from sift_client.client import SiftClient
 
 
-class TimeFormat(Enum):
+class TimeFormat(SiftEnum):
     """Supported time formats for data import columns."""
 
     RELATIVE_NANOSECONDS = TimeFormatProto.TIME_FORMAT_RELATIVE_NANOSECONDS
@@ -458,10 +458,7 @@ class CsvImportConfig(ImportConfigBase):
         relative_start_time = None
         if proto.time_column.HasField("relative_start_time"):
             relative_start_time = to_timestamp_nanos(proto.time_column.relative_start_time)
-        try:
-            time_format = TimeFormat(proto.time_column.format)
-        except ValueError:
-            time_format = None
+        time_format = TimeFormat(proto.time_column.format) if proto.time_column.format else None
         time_column = CsvTimeColumn(
             column=proto.time_column.column_number,
             format=time_format,
@@ -490,7 +487,7 @@ class CsvImportConfig(ImportConfigBase):
         )
 
 
-class ParquetComplexTypesImportMode(Enum):
+class ParquetComplexTypesImportMode(SiftEnum):
     """Controls how complex Parquet types (maps, lists, structs) are imported."""
 
     IGNORE = PARQUET_COMPLEX_TYPES_IMPORT_MODE_IGNORE
@@ -808,7 +805,7 @@ class ParquetSingleChannelPerRowImportConfig(ImportConfigBase):
         )
 
 
-class TdmsFallbackMethod(Enum):
+class TdmsFallbackMethod(SiftEnum):
     """Controls handling of TDMS channels without timing information
     during auto-detection.
 
@@ -834,7 +831,7 @@ class TdmsFallbackMethod(Enum):
     """Skip channels that lack timing information."""
 
 
-class TdmsComplexComponent(Enum):
+class TdmsComplexComponent(SiftEnum):
     """Selects which component to import from complex-valued TDMS data."""
 
     REAL = TDMS_COMPLEX_COMPONENT_REAL
@@ -1290,7 +1287,7 @@ class McapParseErrorPolicy(Enum):
 MCAP_JSON_CHANNEL_SUFFIX = ".json"
 
 
-class McapComplexTypesImportMode(Enum):
+class McapComplexTypesImportMode(SiftEnum):
     """Controls how variable-cardinality MCAP fields (dynamic and bounded
     arrays) are imported.
 
@@ -1507,7 +1504,7 @@ ImportConfig = Union[
 ]
 
 
-class DataImportStatus(str, Enum):
+class DataImportStatus(str, SiftEnum):
     """Status of a data import."""
 
     UNSPECIFIED = "UNSPECIFIED"
@@ -1522,14 +1519,21 @@ class DataImportStatus(str, Enum):
 
     @classmethod
     def from_proto(cls, proto_value: int) -> DataImportStatus:
-        """Create from proto enum value. Unknown values map to UNSPECIFIED."""
+        """Create from proto enum value.
+
+        An unknown value maps to an `UNKNOWN_<value>` member whose value is the proto
+        number as a string.
+        """
         mapping: dict[int, DataImportStatus] = {
+            DataImportStatusProto.DATA_IMPORT_STATUS_UNSPECIFIED: DataImportStatus.UNSPECIFIED,
             DataImportStatusProto.DATA_IMPORT_STATUS_PENDING: DataImportStatus.PENDING,
             DataImportStatusProto.DATA_IMPORT_STATUS_IN_PROGRESS: DataImportStatus.IN_PROGRESS,
             DataImportStatusProto.DATA_IMPORT_STATUS_SUCCEEDED: DataImportStatus.SUCCEEDED,
             DataImportStatusProto.DATA_IMPORT_STATUS_FAILED: DataImportStatus.FAILED,
         }
-        return mapping.get(proto_value, DataImportStatus.UNSPECIFIED)
+        if proto_value in mapping:
+            return mapping[proto_value]
+        return cls(str(proto_value))
 
 
 class DataImport(BaseType[DataImportProto, "DataImport"]):

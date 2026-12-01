@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import difflib
+import threading
 import warnings
 from abc import ABC, abstractmethod
 from datetime import datetime
@@ -13,17 +14,21 @@ from typing import (
     Generic,
     Protocol,
     TypeVar,
+    cast,
 )
 
 from google.protobuf import field_mask_pb2, message
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from sift_client._internal.util.util import caller_stacklevel
-from sift_client.errors import SiftIgnoredInputWarning
+from sift_client.errors import SiftIgnoredInputWarning, SiftUnknownEnumValueWarning
 
 if TYPE_CHECKING:
     from sift_client.client import SiftClient
 
+
+_unknown_members: dict[tuple[type[Enum], int | str], Enum] = {}
+_unknown_members_lock = threading.Lock()
 
 ProtoT = TypeVar("ProtoT", bound=message.Message)
 SelfT = TypeVar("SelfT", bound="BaseType")
@@ -318,3 +323,51 @@ class ModelUpdate(ModelCreateUpdateBase, Generic[ProtoT], ABC):
     def _add_resource_id_to_proto(self, proto_msg: ProtoT):
         """Assigns a resource ID (such as Asset ID) to the proto message."""
         raise NotImplementedError("Subclasses must implement this")
+
+
+class SiftEnum(Enum):
+    """Base for enums that mirror a Sift API proto enum.
+
+    A newer Sift server can send a value that this client does not know. Instead of
+    raising `ValueError`, the enum returns an unknown member that keeps the raw value,
+    named `UNKNOWN_<value>`. The raw value goes back to the server unchanged when the
+    object is sent in an update. The client issues one `SiftUnknownEnumValueWarning` for
+    each enum and value.
+
+    Example:
+        ```python
+        status = TestStatus(99)
+        status.name  # "UNKNOWN_99"
+        status.value  # 99
+        status is TestStatus(99)  # True
+        ```
+    """
+
+    @classmethod
+    def _missing_(cls, value: object) -> Any:
+        # bool is an int subclass, but True and False are not proto enum values.
+        if isinstance(value, bool) or not isinstance(value, (int, str)):
+            return None
+        member_type: Any = cls._member_type_  # type: ignore[attr-defined]
+        # A mixin enum such as `(str, SiftEnum)` only takes values of its mixin type.
+        if member_type is not object and not isinstance(value, member_type):
+            return None
+        key = (cls, value)
+        with _unknown_members_lock:
+            member = _unknown_members.get(key)
+            if member is not None:
+                return member
+            if member_type is object:
+                member = object.__new__(cls)
+            else:
+                member = cast("Any", member_type).__new__(cls, value)
+            member._value_ = value
+            member._name_ = f"UNKNOWN_{value}"
+            _unknown_members[key] = member
+        warnings.warn(
+            f"{cls.__name__} has no member for value {value!r}. The Sift server may be "
+            "newer than this client. Upgrade sift-stack-py to decode this value.",
+            SiftUnknownEnumValueWarning,
+            stacklevel=caller_stacklevel(),
+        )
+        return member

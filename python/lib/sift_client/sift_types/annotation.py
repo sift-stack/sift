@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import TYPE_CHECKING, ClassVar, Literal, cast
 
 import pandas as pd  # noqa: TC002
@@ -51,6 +50,7 @@ from sift_client.sift_types._base import (
     ModelCreate,
     ModelCreateUpdateBase,
     ModelUpdate,
+    SiftEnum,
 )
 from sift_client.sift_types.asset import Asset  # noqa: TC001
 from sift_client.sift_types.calculated_channel import CalculatedChannel
@@ -64,7 +64,7 @@ if TYPE_CHECKING:
     from sift_client.client import SiftClient
 
 
-class AnnotationType(Enum):
+class AnnotationType(SiftEnum):
     """Enum for annotation types."""
 
     UNSPECIFIED = AnnotationTypeProto.ANNOTATION_TYPE_UNSPECIFIED  # 0
@@ -76,7 +76,7 @@ class AnnotationType(Enum):
         return f"ANNOTATION_TYPE_{self.name}"
 
 
-class AnnotationState(Enum):
+class AnnotationState(SiftEnum):
     """Review state of a data review annotation, named as Sift shows it.
 
     The proto spells these UNSPECIFIED, OPEN, FLAGGED, and RESOLVED.
@@ -428,7 +428,7 @@ class AnnotationUpdate(AnnotationBase, ModelUpdate[AnnotationProto]):
         proto_msg.annotation_id = self._resource_id
 
 
-class AnnotationLogKind(Enum):
+class AnnotationLogKind(SiftEnum):
     """Enum for the kind of entry in an annotation's history."""
 
     UNSPECIFIED = AnnotationLogKindProto.ANNOTATION_LOG_KIND_UNSPECIFIED  # 0
@@ -445,7 +445,7 @@ class AnnotationLogKind(Enum):
         return self.name
 
 
-class AnnotationLogState(Enum):
+class AnnotationLogState(SiftEnum):
     """Enum for the state recorded by a state update log."""
 
     UNSPECIFIED = AnnotationLogStateProto.ANNOTATION_LOG_STATE_UNSPECIFIED  # 0
@@ -498,6 +498,11 @@ class AnnotationCommentElement(BaseModel):
         )
 
 
+_USER_MENTION = (
+    AnnotationCommentBodyElementTypeProto.ANNOTATION_COMMENT_BODY_ELEMENT_TYPE_USER_MENTION
+)
+
+
 class AnnotationLog(BaseType[AnnotationLogProto, "AnnotationLog"]):
     """One entry in an annotation's history: an assignment, a state change, or a comment."""
 
@@ -534,7 +539,12 @@ class AnnotationLog(BaseType[AnnotationLogProto, "AnnotationLog"]):
                 AnnotationLogState(proto.state_update.state) if which == "state_update" else None
             ),
             comment=(
-                [AnnotationCommentElement._from_proto(e) for e in proto.comment.body]
+                [
+                    AnnotationCommentElement._from_proto(e)
+                    for e in proto.comment.body
+                    # Skip an element type from a newer server that has no text.
+                    if e.type == _USER_MENTION or e.text
+                ]
                 if which == "comment"
                 else None
             ),

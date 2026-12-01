@@ -118,7 +118,7 @@ class TestArtifact:
         assert artifact.archived_date is None
         assert artifact.is_archived is False
 
-    def test_unmodeled_enum_values_read_as_none(self):
+    def test_unmodeled_enum_values_keep_raw_value(self):
         artifact = Artifact._from_proto(
             _details_proto(
                 storage_class=artifacts_pb2.ARTIFACT_STORAGE_CLASS_STRUCTURED,
@@ -126,7 +126,9 @@ class TestArtifact:
             )
         )
 
-        assert artifact.artifact_type is None
+        assert artifact.artifact_type is not None
+        assert artifact.artifact_type.value == artifacts_pb2.ARTIFACT_STORAGE_CLASS_STRUCTURED
+        assert artifact.artifact_type.name == "UNKNOWN_2"
         assert artifact.created_via is None
 
     def test_archived(self):

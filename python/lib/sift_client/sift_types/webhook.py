@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel, field_validator, model_validator
@@ -16,6 +15,7 @@ from sift_client.sift_types._base import (
     ModelCreate,
     ModelCreateUpdateBase,
     ModelUpdate,
+    SiftEnum,
 )
 
 if TYPE_CHECKING:
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from sift_client.sift_types.user import User
 
 
-class WebhookEventType(Enum):
+class WebhookEventType(SiftEnum):
     """Enum for the events that trigger a webhook."""
 
     RULE_VIOLATION = WebhookEventTypeProto.WEBHOOK_EVENT_TYPE_RULE_VIOLATION  # 1
