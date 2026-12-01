@@ -5,6 +5,20 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 
 <!-- towncrier release notes start -->
 
+## [v0.28.0] - December 1, 2026
+
+### Breaking
+
+- `JobType`, `JobStatus`, and `DataImportStatus` no longer subclass `str`: their values are the proto numbers, like every other Sift enum. Compare members, such as `job.job_status is JobStatus.FINISHED`, instead of strings, and use `.name` where you used `.value` as a label. `JobType.from_proto`, `JobType.to_proto`, `JobStatus.from_proto`, and `DataImportStatus.from_proto` are removed; use `JobStatus(number)` and `.value` instead. ([#900](https://github.com/sift-stack/sift/pull/900))
+
+### Features
+
+- Made `import-test-result-log` resolve credentials like the pytest plugin, including `sift.toml` profiles through the new `--profile` flag or `SIFT_PROFILE`. ([#897](https://github.com/sift-stack/sift/pull/897))
+
+### Fixes
+
+- A value that a newer Sift server adds to an API enum now decodes to an `UNKNOWN_<value>` member that keeps the raw value, with one `SiftUnknownEnumValueWarning`, instead of raising `ValueError` and failing the whole call. `Artifact.artifact_type` returns that member, instead of `None`, for a storage class this client does not model. `client.jobs.wait_until_complete` raises `RuntimeError` on an unknown job status instead of polling forever. ([#900](https://github.com/sift-stack/sift/pull/900))
+
 ## [v0.27.0] - November 18, 2026
 
 ### Features
