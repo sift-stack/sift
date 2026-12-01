@@ -1,19 +1,22 @@
 """Decode every enum field of every `_from_proto` with a value a newer server could send.
 
 Classes and enum fields are found from the code and the proto descriptors, so a new
-type or field is covered without a change here.
+type or field is covered without a change here. Where the decoded object models the
+field as a `SiftEnum`, the unknown value must survive the decode.
 """
 
 from __future__ import annotations
 
 import inspect
 import sys
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 import pytest
+from pydantic import BaseModel
 from sift.rules.v1.rules_pb2 import Rule as RuleProto
 
 from sift_client._tests.util.sift_client_classes import iter_sift_client_classes
+from sift_client.sift_types import SiftEnum
 
 pytestmark = pytest.mark.filterwarnings("ignore::sift_client.errors.SiftUnknownEnumValueWarning")
 
@@ -131,7 +134,8 @@ def _set_path(message: Any, path: list[Any], number: int) -> None:
     if _is_map(field):
         child = container[_map_key(field)]
     elif _is_repeated(field):
-        child = container.add()
+        # Reuse a seeded element, since decoders often read only the first one.
+        child = container[0] if len(container) else container.add()
     else:
         child = container
     _set_path(child, rest, number)
@@ -159,9 +163,33 @@ def test_every_from_proto_has_a_proto_type():
     assert sorted(set(UNRESOLVED) - NO_PROTO_TYPE) == []
 
 
+def _sift_enums(value: Any) -> Iterator[SiftEnum]:
+    """Yield every SiftEnum member in a decoded value, skipping the raw `proto` it keeps."""
+    if isinstance(value, SiftEnum):
+        yield value
+    elif isinstance(value, BaseModel):
+        for name in type(value).model_fields:
+            if name != "proto":
+                yield from _sift_enums(getattr(value, name))
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _sift_enums(item)
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _sift_enums(item)
+
+
 @pytest.mark.parametrize(("cls", "proto_class", "path"), _cases())
 def test_from_proto_decodes_unknown_enum_value(cls: type, proto_class: type, path: list[Any]):
     proto = _seed(cls, proto_class)
-    unknown = max(value.number for value in _target(path[-1]).enum_type.values) + 1
+    enum_type = _target(path[-1]).enum_type
+    unknown = max(value.number for value in enum_type.values) + 1
     _set_path(proto, path, unknown)
-    cls._from_proto(proto)  # type: ignore[attr-defined]
+
+    decoded = cls._from_proto(proto)  # type: ignore[attr-defined]
+
+    # A decoder that maps the unknown number onto a real member would change the value
+    # when the object is sent back.
+    members = [m for m in _sift_enums(decoded) if type(m)._proto_enum() is enum_type]
+    if members:
+        assert unknown in [m.value for m in members]

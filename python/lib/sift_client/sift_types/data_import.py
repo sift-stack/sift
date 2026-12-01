@@ -48,6 +48,7 @@ from sift.data_imports.v2.data_imports_pb2 import (
 )
 from sift.data_imports.v2.data_imports_pb2 import McapConfig as McapConfigProto
 from sift.data_imports.v2.data_imports_pb2 import McapDataConfig as McapDataConfigProto
+from sift.data_imports.v2.data_imports_pb2 import McapParseErrorPolicy as McapParseErrorPolicyProto
 from sift.data_imports.v2.data_imports_pb2 import McapRos2Selector as McapRos2SelectorProto
 from sift.data_imports.v2.data_imports_pb2 import (
     ParquetComplexTypesImportMode as ParquetComplexTypesImportModeProto,
@@ -74,6 +75,7 @@ from sift.data_imports.v2.data_imports_pb2 import TdmsFallbackMethod as TdmsFall
 from sift.data_imports.v2.data_imports_pb2 import TimeFormat as TimeFormatProto
 from sift.data_imports.v2.data_imports_pb2 import UlogConfig as UlogConfigProto
 from sift.data_imports.v2.data_imports_pb2 import UlogDataConfig as UlogDataConfigProto
+from sift.data_imports.v2.data_imports_pb2 import UlogParseErrorPolicy as UlogParseErrorPolicyProto
 
 from sift_client._internal.time import to_timestamp_nanos, to_timestamp_pb
 from sift_client._internal.util.util import caller_stacklevel
@@ -1122,7 +1124,7 @@ class Hdf5ImportConfig(ImportConfigBase):
         return proto
 
 
-class UlogParseErrorPolicy(Enum):
+class UlogParseErrorPolicy(SiftEnum):
     """Controls how ULog import handles recoverable parse errors.
 
     Recoverable errors include a truncated final record or bytes skipped while
@@ -1134,6 +1136,11 @@ class UlogParseErrorPolicy(Enum):
     """Fail the import on the first recoverable parse error."""
 
     IGNORE_ERROR = ULOG_PARSE_ERROR_POLICY_IGNORE_ERROR
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return UlogParseErrorPolicyProto.DESCRIPTOR
+
     """Skip bad records and import the rest of the file."""
 
 
@@ -1265,9 +1272,11 @@ class UlogImportConfig(ImportConfigBase):
         if proto.HasField("relative_start_time"):
             relative_start_time = to_timestamp_nanos(proto.relative_start_time)
 
-        parse_error_policy = UlogParseErrorPolicy.FAIL_ON_ERROR
-        if proto.parse_error_policy == ULOG_PARSE_ERROR_POLICY_IGNORE_ERROR:
-            parse_error_policy = UlogParseErrorPolicy.IGNORE_ERROR
+        # Unspecified means FAIL_ON_ERROR on the server.
+        parse_error_policy = (
+            UlogParseErrorPolicy._from_proto_or_none(proto.parse_error_policy)
+            or UlogParseErrorPolicy.FAIL_ON_ERROR
+        )
 
         data = [
             UlogDataColumn(
@@ -1294,7 +1303,7 @@ class UlogImportConfig(ImportConfigBase):
         )
 
 
-class McapParseErrorPolicy(Enum):
+class McapParseErrorPolicy(SiftEnum):
     """Controls how MCAP import handles recoverable parse errors.
 
     Recoverable errors include truncated or undecodable records and
@@ -1306,6 +1315,11 @@ class McapParseErrorPolicy(Enum):
     """Fail the import on any recoverable parse error."""
 
     IGNORE_ERROR = MCAP_PARSE_ERROR_POLICY_IGNORE_ERROR
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return McapParseErrorPolicyProto.DESCRIPTOR
+
     """Import what decoded. Skipped topics and records surface as warnings."""
 
 
@@ -1492,9 +1506,11 @@ class McapImportConfig(ImportConfigBase):
         if proto.HasField("relative_start_time"):
             relative_start_time = to_timestamp_nanos(proto.relative_start_time)
 
-        parse_error_policy = McapParseErrorPolicy.FAIL_ON_ERROR
-        if proto.parse_error_policy == MCAP_PARSE_ERROR_POLICY_IGNORE_ERROR:
-            parse_error_policy = McapParseErrorPolicy.IGNORE_ERROR
+        # Unspecified means FAIL_ON_ERROR on the server.
+        parse_error_policy = (
+            McapParseErrorPolicy._from_proto_or_none(proto.parse_error_policy)
+            or McapParseErrorPolicy.FAIL_ON_ERROR
+        )
 
         mode = proto.complex_types_import_mode
         data = [

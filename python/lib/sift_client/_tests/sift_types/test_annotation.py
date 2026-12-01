@@ -14,6 +14,7 @@ from sift_client.sift_types import Annotation
 from sift_client.sift_types.annotation import (
     AnnotationCommentElement,
     AnnotationCreate,
+    AnnotationLogKind,
     AnnotationState,
     AnnotationType,
     AnnotationUpdate,
@@ -33,6 +34,14 @@ class TestAnnotationEnums:
 
     def test_state_filter_str(self):
         assert AnnotationState.ACCEPTED.to_filter_str() == "ANNOTATION_STATE_RESOLVED"
+
+    def test_log_kind_filter_str(self):
+        assert AnnotationLogKind.COMMENT.to_filter_str() == "COMMENT"
+
+    @pytest.mark.filterwarnings("ignore::sift_client.errors.SiftUnknownEnumValueWarning")
+    def test_unknown_log_kind_filter_str_raises(self):
+        with pytest.raises(ValueError, match="has no name for value"):
+            AnnotationLogKind(99).to_filter_str()
 
 
 class TestAnnotationCreate:

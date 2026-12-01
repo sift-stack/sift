@@ -442,11 +442,12 @@ class AnnotationLogKind(SiftEnum):
         return AnnotationLogKindProto.DESCRIPTOR
 
     def to_filter_str(self) -> str:
-        """Convert to the string used in CEL filters.
+        """Return the bare member name used in CEL filters, such as `COMMENT`.
 
-        Log kinds filter on the bare name, unlike annotation type and state which
-        take the full enum value name.
+        Raises:
+            ValueError: If this is an `UNKNOWN_<value>` member.
         """
+        super().to_filter_str()
         return self.name
 
 
