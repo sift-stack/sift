@@ -29,7 +29,7 @@ from sift.webhooks.v1 import webhooks_pb2
 from sift_client._tests.util.sift_client_classes import iter_sift_client_classes
 from sift_client.errors import SiftUnknownEnumValueWarning
 from sift_client.sift_types import SiftEnum
-from sift_client.sift_types._base import _distribution_name, _unknown_members
+from sift_client.sift_types._base import _unknown_members
 from sift_client.sift_types.annotation import (
     Annotation,
     AnnotationLog,
@@ -437,34 +437,6 @@ def test_warning_as_error_raises_on_every_lookup():
         for _ in range(2):
             with pytest.raises(SiftUnknownEnumValueWarning):
                 TestStatus(value)
-
-
-def test_package_name_comes_from_the_installed_distribution():
-    assert TestStatus._sift_package() == "sift-stack-py"
-
-
-def test_package_name_falls_back_when_no_distribution_provides_the_module():
-    assert _distribution_name("no_such_package.module") is None
-
-
-class _PackageEnum(SiftEnum):
-    @classmethod
-    def _sift_package(cls) -> str:
-        return "sift-stack-py-extended"
-
-
-class _ExtendedColor(_PackageEnum):
-    BLUE = 1
-
-
-def test_subclass_names_its_package_in_the_warning(
-    enum_warnings: list[warnings.WarningMessage],
-):
-    _ExtendedColor(5)
-    assert _unknown_value_messages(enum_warnings) == [
-        "_ExtendedColor has no member for value 5. The Sift server may be newer than "
-        "this client. Upgrade sift-stack-py-extended to decode this value."
-    ]
 
 
 @pytest.mark.filterwarnings("ignore::sift_client.errors.SiftUnknownEnumValueWarning")

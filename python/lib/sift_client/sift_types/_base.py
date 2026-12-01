@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import difflib
-import functools
-import re
 import threading
 import warnings
 from abc import ABC, abstractmethod
@@ -328,23 +326,6 @@ class ModelUpdate(ModelCreateUpdateBase, Generic[ProtoT], ABC):
         raise NotImplementedError("Subclasses must implement this")
 
 
-@functools.lru_cache(maxsize=None)
-def _distribution_name(module: str) -> str | None:
-    """Return the installed distribution that provides `module`, such as "sift-stack-py".
-
-    None on Python 3.8 and 3.9, which lack `packages_distributions`, or when no
-    installed distribution provides the module.
-    """
-    try:
-        from importlib.metadata import packages_distributions  # type: ignore[attr-defined]
-    except ImportError:
-        return None
-    names = packages_distributions().get(module.partition(".")[0])
-    if not names:
-        return None
-    return re.sub(r"[-_.]+", "-", names[0]).lower()
-
-
 def _is_proto_number(value: str) -> bool:
     """Return True if `value` is an integer in canonical string form, such as "7"."""
     try:
@@ -368,16 +349,6 @@ class SiftEnum(Enum):
         status is TestStatus(99)  # True
         ```
     """
-
-    @classmethod
-    def _sift_package(cls) -> str:
-        """Return the package that the unknown-value warning tells the user to upgrade.
-
-        This is the installed distribution that provides the subclass's module. Where
-        that lookup finds nothing, as on Python 3.8 and 3.9, it is "sift-stack-py", so a
-        subclass in another package should override this to name its package.
-        """
-        return _distribution_name(cls.__module__) or "sift-stack-py"
 
     @classmethod
     def _proto_enum(cls) -> Any:
@@ -419,7 +390,7 @@ class SiftEnum(Enum):
         # the value then raises, instead of only the first.
         warnings.warn(
             f"{cls.__name__} has no member for value {value!r}. The Sift server may be "
-            f"newer than this client. Upgrade {cls._sift_package()} to decode this value.",
+            "newer than this client. Upgrade sift-stack-py to decode this value.",
             SiftUnknownEnumValueWarning,
             stacklevel=caller_stacklevel(),
         )
