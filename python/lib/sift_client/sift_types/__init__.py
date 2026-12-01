@@ -97,6 +97,7 @@ Additional types are provided for specific use cases. For example:
 - `ChannelBitFieldElement` - Bit field element definition
 - `RuleActionType` - Enum for rule action types
 - `RuleAnnotationType` - Enum for annotation types
+- `SiftEnum` - Base for enums that mirror Sift API enums
 - `ChannelConfig` - Configuration for data ingestion channels
 - `Flow` - Data flow configuration for ingestion
 - `IngestionConfig` - Complete ingestion configuration
@@ -131,6 +132,7 @@ asset.update({"tags": ["new-tag"]})  # Updates the instance in-place
 
 import sys
 
+from sift_client.sift_types._base import SiftEnum
 from sift_client.sift_types.annotation import (
     Annotation,
     AnnotationCommentElement,
@@ -373,6 +375,7 @@ __all__ = [
     "Run",
     "RunCreate",
     "RunUpdate",
+    "SiftEnum",
     "Tag",
     "TagCreate",
     "TagUpdate",

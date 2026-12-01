@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import difflib
+import threading
 import warnings
 from abc import ABC, abstractmethod
 from datetime import datetime
@@ -19,14 +20,20 @@ from google.protobuf import field_mask_pb2, message
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from sift_client._internal.util.util import caller_stacklevel
-from sift_client.errors import SiftIgnoredInputWarning
+from sift_client.errors import SiftIgnoredInputWarning, SiftUnknownEnumValueWarning
 
 if TYPE_CHECKING:
+    from google.protobuf.descriptor import EnumDescriptor
+
     from sift_client.client import SiftClient
 
 
+_unknown_members: dict[tuple[type[Enum], int], Enum] = {}
+_unknown_members_lock = threading.Lock()
+
 ProtoT = TypeVar("ProtoT", bound=message.Message)
 SelfT = TypeVar("SelfT", bound="BaseType")
+SiftEnumT = TypeVar("SiftEnumT", bound="SiftEnum")
 
 
 class BaseTypeProtocol(Protocol):
@@ -318,3 +325,75 @@ class ModelUpdate(ModelCreateUpdateBase, Generic[ProtoT], ABC):
     def _add_resource_id_to_proto(self, proto_msg: ProtoT):
         """Assigns a resource ID (such as Asset ID) to the proto message."""
         raise NotImplementedError("Subclasses must implement this")
+
+
+class SiftEnum(Enum):
+    """Base for enums that mirror a Sift API proto enum. Member values are the proto numbers.
+
+    A value this client does not know, such as one a newer server added, decodes to an
+    `UNKNOWN_<value>` member that keeps the raw value, so an update sends it back
+    unchanged. Each enum and value issues one `SiftUnknownEnumValueWarning`.
+
+    Example:
+        ```python
+        status = TestStatus(99)
+        status.name  # "UNKNOWN_99"
+        status.value  # 99
+        status is TestStatus(99)  # True
+        ```
+    """
+
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        super().__init_subclass__(**kwargs)
+        own_bases = cls.__mro__[: cls.__mro__.index(SiftEnum)]
+        if not any("_proto_enum" in vars(base) for base in own_bases):
+            raise TypeError(f"{cls.__name__} must implement _proto_enum.")
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        """Return the descriptor of the proto enum this enum mirrors. Every subclass implements it."""
+        raise NotImplementedError(f"{cls.__name__} must implement _proto_enum.")
+
+    def to_filter_str(self) -> str:
+        """Return the proto value name used in CEL filters, such as `ANNOTATION_STATE_FLAGGED`.
+
+        Raises:
+            ValueError: If this is an `UNKNOWN_<value>` member.
+        """
+        descriptor = type(self)._proto_enum()
+        proto_value = descriptor.values_by_number.get(self.value)
+        if proto_value is None:
+            raise ValueError(f"{descriptor.name} has no name for value {self.value!r}.")
+        return proto_value.name
+
+    @classmethod
+    def _missing_(cls, value: object) -> Any:
+        # bool is an int subclass, but True and False are not proto enum values.
+        if isinstance(value, bool) or not isinstance(value, int):
+            return None
+        key = (cls, value)
+        with _unknown_members_lock:
+            member = _unknown_members.get(key)
+        if member is not None:
+            return member
+        # Warn before the member is cached. When warnings are errors, every lookup of
+        # the value then raises, instead of only the first.
+        warnings.warn(
+            f"{cls.__name__} has no member for value {value!r}. The Sift server may be "
+            "newer than this client. Upgrade sift-stack-py to decode this value.",
+            SiftUnknownEnumValueWarning,
+            stacklevel=caller_stacklevel(),
+        )
+        with _unknown_members_lock:
+            member = _unknown_members.get(key)
+            if member is None:
+                member = object.__new__(cls)
+                member._value_ = value
+                member._name_ = f"UNKNOWN_{value}"
+                _unknown_members[key] = member
+        return member
+
+    @classmethod
+    def _from_proto_or_none(cls: type[SiftEnumT], value: int) -> SiftEnumT | None:
+        """Map a proto number to a member, or to None for the unspecified value 0."""
+        return cls(value) if value else None

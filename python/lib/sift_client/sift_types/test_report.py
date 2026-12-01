@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import warnings
 from datetime import datetime, timezone
-from enum import Enum
 from typing import TYPE_CHECKING, ClassVar
 
 import pandas as pd  # noqa: TC002
@@ -22,12 +21,15 @@ from sift.test_reports.v1.test_reports_pb2 import (
 from sift.test_reports.v1.test_reports_pb2 import (
     TestMeasurement as TestMeasurementProto,
 )
+from sift.test_reports.v1.test_reports_pb2 import TestMeasurementType as TestMeasurementTypeProto
 from sift.test_reports.v1.test_reports_pb2 import (
     TestReport as TestReportProto,
 )
+from sift.test_reports.v1.test_reports_pb2 import TestStatus as TestStatusProto
 from sift.test_reports.v1.test_reports_pb2 import (
     TestStep as TestStepProto,
 )
+from sift.test_reports.v1.test_reports_pb2 import TestStepType as TestStepTypeProto
 
 from sift_client._internal.time import to_timestamp_nanos
 from sift_client.sift_types._base import (
@@ -36,6 +38,7 @@ from sift_client.sift_types._base import (
     ModelCreate,
     ModelCreateUpdateBase,
     ModelUpdate,
+    SiftEnum,
 )
 from sift_client.sift_types._mixins.file_attachments import FileAttachmentsMixin
 from sift_client.sift_types._mixins.simulated import SimulatedMixin
@@ -47,10 +50,12 @@ _MEASUREMENT_DESCRIPTION_MAX_LEN = 2000
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from google.protobuf.descriptor import EnumDescriptor
+
     from sift_client.client import SiftClient
 
 
-class TestStatus(Enum):
+class TestStatus(SiftEnum):
     """TestStatus enum."""
 
     UNSPECIFIED = 0
@@ -62,8 +67,12 @@ class TestStatus(Enum):
     IN_PROGRESS = 6
     SKIPPED = 7
 
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return TestStatusProto.DESCRIPTOR
 
-class TestStepType(Enum):
+
+class TestStepType(SiftEnum):
     """TestStepType enum."""
 
     UNSPECIFIED = 0
@@ -72,8 +81,12 @@ class TestStepType(Enum):
     ACTION = 3
     FLOW_CONTROL = 4
 
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return TestStepTypeProto.DESCRIPTOR
 
-class TestMeasurementType(Enum):
+
+class TestMeasurementType(SiftEnum):
     """TestMeasurementType enum."""
 
     UNSPECIFIED = 0
@@ -81,6 +94,10 @@ class TestMeasurementType(Enum):
     STRING = 3
     BOOLEAN = 4
     LIMIT = 5
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return TestMeasurementTypeProto.DESCRIPTOR
 
 
 class TestStepBase(ModelCreateUpdateBase):

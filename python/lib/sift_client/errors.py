@@ -19,6 +19,10 @@ class SiftIgnoredInputWarning(SiftWarning):
     """
 
 
+class SiftUnknownEnumValueWarning(SiftWarning):
+    """A Sift server sent an enum value that this client does not know. See `SiftEnum`."""
+
+
 class SiftReportLifecycleWarning(SiftWarning):
     """Warning for test-results updates that are out of the intended lifecycle order."""
 

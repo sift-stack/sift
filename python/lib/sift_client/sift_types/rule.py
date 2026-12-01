@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import TYPE_CHECKING
 from uuid import UUID
 
 from pydantic import field_validator
+from sift.annotations.v1.annotations_pb2 import AnnotationType as AnnotationTypeProto
 from sift.rules.v1.rules_pb2 import (
     ActionKind,
     AnnotationActionConfiguration,
@@ -14,6 +14,8 @@ from sift.rules.v1.rules_pb2 import (
     UpdateActionRequest,
     WebhookActionConfiguration,
 )
+
+from sift_client.sift_types._base import SiftEnum
 
 # Extract nested class.
 ChannelReferencesEntry = CalculatedChannelConfig.ChannelReferencesEntry
@@ -39,6 +41,8 @@ from sift_client.sift_types.tag import Tag
 from sift_client.sift_types.webhook import Webhook
 
 if TYPE_CHECKING:
+    from google.protobuf.descriptor import EnumDescriptor
+
     from sift_client.client import SiftClient
 
 
@@ -243,12 +247,16 @@ class RuleUpdate(RuleCreateUpdateBase, ModelUpdate[RuleProto]):
         proto_msg.rule_id = self._resource_id
 
 
-class RuleActionType(Enum):
+class RuleActionType(SiftEnum):
     """Enum for rule action kinds."""
 
     UNSPECIFIED = ActionKind.ACTION_KIND_UNSPECIFIED  # 0
     ANNOTATION = ActionKind.ANNOTATION  # 1
     WEBHOOK = ActionKind.WEBHOOK  # 2
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return ActionKind.DESCRIPTOR
 
     @classmethod
     def from_str(cls, val: str) -> RuleActionType | None:
@@ -268,12 +276,16 @@ class RuleActionType(Enum):
         return cls(int(val))
 
 
-class RuleAnnotationType(Enum):
+class RuleAnnotationType(SiftEnum):
     """Enum for rule annotation types."""
 
     UNSPECIFIED = 0
     DATA_REVIEW = 1
     PHASE = 2
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return AnnotationTypeProto.DESCRIPTOR
 
     @classmethod
     def from_str(cls, val: str) -> RuleAnnotationType | None:

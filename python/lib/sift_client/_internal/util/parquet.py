@@ -196,7 +196,7 @@ def _parse_embedded_time_column(path: str, raw: bytes) -> ParquetTimeColumn:
         format_value = TimeFormatProto.Value(format_name)
     except ValueError as e:
         raise ValueError(f"invalid embedded time format: {format_name}") from e
-    fmt = TimeFormat(format_value) if format_value else None
+    fmt = TimeFormat._from_proto_or_none(format_value)
 
     relative_start_time = None
     raw_start = config.get("relative_start_time")
@@ -215,7 +215,7 @@ def _parse_embedded_data_column(path: str, raw: bytes) -> ParquetDataColumn:
     """
     try:
         config = json_format.Parse(raw, ChannelConfigProto())
-        data_type = ChannelDataType(config.data_type) if config.data_type else None
+        data_type = ChannelDataType._from_proto_or_none(config.data_type)
     except (json_format.ParseError, ValueError) as e:
         raise ValueError(f"failed to parse embedded channel config for column {path}") from e
     if data_type is None:

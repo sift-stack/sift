@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
-from typing import TYPE_CHECKING, BinaryIO, ClassVar, TypeVar
+from typing import TYPE_CHECKING, BinaryIO, ClassVar
 
 from pydantic import BaseModel, model_validator
 from sift.artifacts.v1.artifacts_pb2 import (
@@ -39,17 +38,20 @@ from sift_client.sift_types._base import (
     ModelCreate,
     ModelCreateUpdateBase,
     ModelUpdate,
+    SiftEnum,
 )
 from sift_client.util.metadata import metadata_dict_to_proto, metadata_proto_to_dict
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from google.protobuf.descriptor import EnumDescriptor
+
     from sift_client.client import SiftClient
     from sift_client.sift_types.user import User
 
 
-class ArtifactType(Enum):
+class ArtifactType(SiftEnum):
     """How the Sift app presents an artifact's file."""
 
     FILE = ArtifactStorageClassProto.ARTIFACT_STORAGE_CLASS_FILE  # 1
@@ -57,16 +59,24 @@ class ArtifactType(Enum):
     BLOB = ArtifactStorageClassProto.ARTIFACT_STORAGE_CLASS_BLOB  # 3
     """Bytes in a remote file that the Sift app offers only as a download."""
 
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return ArtifactStorageClassProto.DESCRIPTOR
 
-class ArtifactCreatedVia(Enum):
+
+class ArtifactCreatedVia(SiftEnum):
     """The surface that wrote an artifact."""
 
     AGENT = ArtifactCreatedViaProto.ARTIFACT_CREATED_VIA_AGENT  # 1
     CANVAS = ArtifactCreatedViaProto.ARTIFACT_CREATED_VIA_CANVAS  # 2
     UPLOAD = ArtifactCreatedViaProto.ARTIFACT_CREATED_VIA_UPLOAD  # 3
 
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return ArtifactCreatedViaProto.DESCRIPTOR
 
-class ArtifactLinkRelation(Enum):
+
+class ArtifactLinkRelation(SiftEnum):
     """How a link relates an artifact version to another entity.
 
     `ATTACHED_TO` links carry forward to each new version. `SOURCE` and `DERIVED_FROM`
@@ -80,8 +90,12 @@ class ArtifactLinkRelation(Enum):
     DERIVED_FROM = ArtifactLinkRelationProto.ARTIFACT_LINK_RELATION_DERIVED_FROM  # 3
     """Another artifact this one was derived from."""
 
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return ArtifactLinkRelationProto.DESCRIPTOR
 
-class ArtifactEntityType(Enum):
+
+class ArtifactEntityType(SiftEnum):
     """The kind of entity an artifact link points at."""
 
     CONVERSATION = ArtifactEntityTypeProto.ARTIFACT_ENTITY_TYPE_CONVERSATION  # 1
@@ -91,16 +105,9 @@ class ArtifactEntityType(Enum):
     ARTIFACT = ArtifactEntityTypeProto.ARTIFACT_ENTITY_TYPE_ARTIFACT  # 5
     TOOL_USE = ArtifactEntityTypeProto.ARTIFACT_ENTITY_TYPE_TOOL_USE  # 6
 
-
-EnumT = TypeVar("EnumT", bound=Enum)
-
-
-def _enum_or_none(enum_cls: type[EnumT], value: int) -> EnumT | None:
-    """Map a proto enum value to `enum_cls`, or None for a value the client does not model."""
-    try:
-        return enum_cls(value)
-    except ValueError:
-        return None
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return ArtifactEntityTypeProto.DESCRIPTOR
 
 
 class ArtifactLink(BaseModel):
@@ -207,7 +214,7 @@ class Artifact(BaseType[ArtifactDetailsProto, "Artifact"]):
     created_by_user_id: str
     created_date: datetime
     artifact_type: ArtifactType | None
-    """None for a storage class the client does not model."""
+    """None when the storage class is unspecified."""
     created_via: ArtifactCreatedVia | None
     current_version_id: str
     """The ID of the artifact's latest version."""
@@ -226,8 +233,8 @@ class Artifact(BaseType[ArtifactDetailsProto, "Artifact"]):
             organization_id=artifact.organization_id,
             created_by_user_id=artifact.created_by_user_id,
             created_date=artifact.created_date.ToDatetime(tzinfo=timezone.utc),
-            artifact_type=_enum_or_none(ArtifactType, artifact.storage_class),
-            created_via=_enum_or_none(ArtifactCreatedVia, artifact.created_via),
+            artifact_type=ArtifactType._from_proto_or_none(artifact.storage_class),
+            created_via=ArtifactCreatedVia._from_proto_or_none(artifact.created_via),
             current_version_id=artifact.current_version_id,
             artifact_version=ArtifactVersion._from_proto(proto.artifact_version, sift_client),
             is_archived=artifact.HasField("archived_date"),

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import TYPE_CHECKING, ClassVar
 
 import sift.common.type.v1.channel_data_type_pb2 as channel_pb
@@ -25,10 +24,11 @@ from sift.data.v2.data_pb2 import (
     Uint64Values,
 )
 
-from sift_client.sift_types._base import BaseType, MappingHelper, ModelUpdate
+from sift_client.sift_types._base import BaseType, MappingHelper, ModelUpdate, SiftEnum
 from sift_client.util.metadata import metadata_dict_to_proto, metadata_proto_to_dict
 
 if TYPE_CHECKING:
+    from google.protobuf.descriptor import EnumDescriptor
     from sift_stream_bindings import ChannelBitFieldElementPy, ChannelDataTypePy
 
     from sift_client.client import SiftClient
@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from sift_client.sift_types.run import Run
 
 
-class ChannelDataType(Enum):
+class ChannelDataType(SiftEnum):
     """Enum for channel data types (mimics protobuf values, but as int for now)."""
 
     DOUBLE = channel_pb.CHANNEL_DATA_TYPE_DOUBLE
@@ -51,6 +51,10 @@ class ChannelDataType(Enum):
     UINT_32 = channel_pb.CHANNEL_DATA_TYPE_UINT_32
     UINT_64 = channel_pb.CHANNEL_DATA_TYPE_UINT_64
     BYTES = channel_pb.CHANNEL_DATA_TYPE_BYTES
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return channel_pb.ChannelDataType.DESCRIPTOR
 
     def __str__(self) -> str:
         ret = self.name.lower()

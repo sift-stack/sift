@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel
@@ -24,23 +23,30 @@ from sift_client.sift_types._base import (
     ModelCreate,
     ModelCreateUpdateBase,
     ModelUpdate,
+    SiftEnum,
 )
 from sift_client.sift_types.calculated_channel import CalculatedChannel  # noqa: TC001
 from sift_client.sift_types.rule import Rule  # noqa: TC001
 from sift_client.util.metadata import metadata_dict_to_proto, metadata_proto_to_dict
 
 if TYPE_CHECKING:
+    from google.protobuf.descriptor import EnumDescriptor
+
     from sift_client.client import SiftClient
     from sift_client.sift_types.user import User
 
 
-class FunctionDataType(Enum):
+class FunctionDataType(SiftEnum):
     """Enum for the data type of a function input or output."""
 
     UNSPECIFIED = FunctionDataTypeProto.FUNCTION_DATA_TYPE_UNSPECIFIED  # 0
     NUMERIC = FunctionDataTypeProto.FUNCTION_DATA_TYPE_NUMERIC  # 1
     STRING = FunctionDataTypeProto.FUNCTION_DATA_TYPE_STRING  # 2
     BOOL = FunctionDataTypeProto.FUNCTION_DATA_TYPE_BOOL  # 3
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return FunctionDataTypeProto.DESCRIPTOR
 
 
 class FunctionInput(BaseModel):
@@ -107,9 +113,7 @@ class UserDefinedFunctionVersion(BaseType[UserDefinedFunctionProto, "UserDefined
             ],
             created_date=proto.created_date.ToDatetime(tzinfo=timezone.utc),
             created_by_user_id=proto.created_by_user_id,
-            output_type=(
-                FunctionDataType(proto.function_output_type) if proto.function_output_type else None
-            ),
+            output_type=(FunctionDataType._from_proto_or_none(proto.function_output_type)),
             _client=sift_client,
         )
 

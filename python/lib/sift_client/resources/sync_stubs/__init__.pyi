@@ -156,6 +156,9 @@ class AnnotationLogsAPI:
 
         Returns:
             The created AnnotationLog.
+
+        Raises:
+            ValueError: If an element sets both or neither of `text` and `user_id`.
         """
         ...
 
@@ -2204,7 +2207,8 @@ class JobsAPI:
             List of paths to the downloaded/extracted files.
 
         Raises:
-            RuntimeError: If the job fails or is cancelled.
+            RuntimeError: If the job fails, is cancelled, has no status, or has a
+                status that this client does not know.
             TimeoutError: If the job does not complete within timeout_secs.
         """
         ...
@@ -2234,6 +2238,11 @@ class JobsAPI:
 
         Returns:
             The Job in the completed state.
+
+        Raises:
+            TimeoutError: If the job does not complete within ``timeout_secs``.
+            RuntimeError: If the job has no status, or a status that this client does
+                not know.
         """
         ...
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import TYPE_CHECKING, Union
 
 from pydantic import BaseModel
@@ -13,77 +12,45 @@ from sift.jobs.v1.jobs_pb2 import JobStatus as JobStatusProto
 from sift.jobs.v1.jobs_pb2 import JobStatusDetails as JobStatusDetailsProto
 from sift.jobs.v1.jobs_pb2 import JobType as JobTypeProto
 
-from sift_client.sift_types._base import BaseType
+from sift_client.sift_types._base import BaseType, SiftEnum
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from google.protobuf.descriptor import EnumDescriptor
 
     from sift_client.client import SiftClient
     from sift_client.sift_types.data_import import DataImport
     from sift_client.sift_types.run import Run
 
 
-class JobType(str, Enum):
+class JobType(SiftEnum):
     """Type of job."""
 
-    RULE_EVALUATION = "RULE_EVALUATION"
-    DATA_IMPORT = "DATA_IMPORT"
-    DATA_EXPORT = "DATA_EXPORT"
-
-    def to_filter_str(self) -> str:
-        """Convert to string representation."""
-        return f"JOB_TYPE_{self.value}"
-
-    def to_proto(self) -> int:
-        """Convert to proto enum value."""
-        mapping = {
-            JobType.RULE_EVALUATION: JobTypeProto.JOB_TYPE_RULE_EVALUATION,
-            JobType.DATA_IMPORT: JobTypeProto.JOB_TYPE_DATA_IMPORT,
-            JobType.DATA_EXPORT: JobTypeProto.JOB_TYPE_DATA_EXPORT,
-        }
-        return mapping[self]
+    UNSPECIFIED = JobTypeProto.JOB_TYPE_UNSPECIFIED  # 0
+    RULE_EVALUATION = JobTypeProto.JOB_TYPE_RULE_EVALUATION  # 1
+    DATA_IMPORT = JobTypeProto.JOB_TYPE_DATA_IMPORT  # 2
+    DATA_EXPORT = JobTypeProto.JOB_TYPE_DATA_EXPORT  # 3
 
     @classmethod
-    def from_proto(cls, proto_value: int) -> JobType:
-        """Create from proto enum value."""
-        mapping: dict[int, JobType] = {
-            JobTypeProto.JOB_TYPE_RULE_EVALUATION: JobType.RULE_EVALUATION,
-            JobTypeProto.JOB_TYPE_DATA_IMPORT: JobType.DATA_IMPORT,
-            JobTypeProto.JOB_TYPE_DATA_EXPORT: JobType.DATA_EXPORT,
-        }
-        if proto_value not in mapping:
-            raise ValueError(f"Unknown JobType proto value: {proto_value}")
-        return mapping[proto_value]
+    def _proto_enum(cls) -> EnumDescriptor:
+        return JobTypeProto.DESCRIPTOR
 
 
-class JobStatus(str, Enum):
+class JobStatus(SiftEnum):
     """Status of a job."""
 
-    CREATED = "CREATED"
-    RUNNING = "RUNNING"
-    FINISHED = "FINISHED"
-    FAILED = "FAILED"
-    CANCELLED = "CANCELLED"
-    CANCEL_REQUESTED = "CANCEL_REQUESTED"
-
-    def to_filter_str(self) -> str:
-        """Convert to string representation."""
-        return f"JOB_STATUS_{self.value}"
+    UNSPECIFIED = JobStatusProto.JOB_STATUS_UNSPECIFIED  # 0
+    CREATED = JobStatusProto.JOB_STATUS_CREATED  # 1
+    RUNNING = JobStatusProto.JOB_STATUS_RUNNING  # 2
+    FINISHED = JobStatusProto.JOB_STATUS_FINISHED  # 3
+    FAILED = JobStatusProto.JOB_STATUS_FAILED  # 4
+    CANCELLED = JobStatusProto.JOB_STATUS_CANCELLED  # 5
+    CANCEL_REQUESTED = JobStatusProto.JOB_STATUS_CANCEL_REQUESTED  # 6
 
     @classmethod
-    def from_proto(cls, proto_value: int) -> JobStatus:
-        """Create from proto enum value."""
-        mapping: dict[int, JobStatus] = {
-            JobStatusProto.JOB_STATUS_CREATED: JobStatus.CREATED,
-            JobStatusProto.JOB_STATUS_RUNNING: JobStatus.RUNNING,
-            JobStatusProto.JOB_STATUS_FINISHED: JobStatus.FINISHED,
-            JobStatusProto.JOB_STATUS_FAILED: JobStatus.FAILED,
-            JobStatusProto.JOB_STATUS_CANCELLED: JobStatus.CANCELLED,
-            JobStatusProto.JOB_STATUS_CANCEL_REQUESTED: JobStatus.CANCEL_REQUESTED,
-        }
-        if proto_value not in mapping:
-            raise ValueError(f"Unknown JobStatus proto value: {proto_value}")
-        return mapping[proto_value]
+    def _proto_enum(cls) -> EnumDescriptor:
+        return JobStatusProto.DESCRIPTOR
 
 
 class DataImportStatusDetails(BaseModel):
@@ -212,8 +179,8 @@ class Job(BaseType[JobProto, "Job"]):
                 if proto.HasField("completed_date")
                 else None
             ),
-            job_type=JobType.from_proto(proto.job_type),
-            job_status=JobStatus.from_proto(proto.job_status),
+            job_type=JobType(proto.job_type),
+            job_status=JobStatus(proto.job_status),
             job_status_details=(
                 _job_status_details_from_proto(proto.job_status_details)
                 if proto.HasField("job_status_details")

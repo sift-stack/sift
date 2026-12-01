@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import TYPE_CHECKING, ClassVar, Literal, cast
 
 import pandas as pd  # noqa: TC002
@@ -51,6 +50,7 @@ from sift_client.sift_types._base import (
     ModelCreate,
     ModelCreateUpdateBase,
     ModelUpdate,
+    SiftEnum,
 )
 from sift_client.sift_types.asset import Asset  # noqa: TC001
 from sift_client.sift_types.calculated_channel import CalculatedChannel
@@ -61,22 +61,24 @@ from sift_client.sift_types.user import User
 from sift_client.util.metadata import metadata_dict_to_proto, metadata_proto_to_dict
 
 if TYPE_CHECKING:
+    from google.protobuf.descriptor import EnumDescriptor
+
     from sift_client.client import SiftClient
 
 
-class AnnotationType(Enum):
+class AnnotationType(SiftEnum):
     """Enum for annotation types."""
 
     UNSPECIFIED = AnnotationTypeProto.ANNOTATION_TYPE_UNSPECIFIED  # 0
     DATA_REVIEW = AnnotationTypeProto.ANNOTATION_TYPE_DATA_REVIEW  # 1
     PHASE = AnnotationTypeProto.ANNOTATION_TYPE_PHASE  # 2
 
-    def to_filter_str(self) -> str:
-        """Convert to the string used in CEL filters."""
-        return f"ANNOTATION_TYPE_{self.name}"
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return AnnotationTypeProto.DESCRIPTOR
 
 
-class AnnotationState(Enum):
+class AnnotationState(SiftEnum):
     """Review state of a data review annotation, named as Sift shows it.
 
     The proto spells these UNSPECIFIED, OPEN, FLAGGED, and RESOLVED.
@@ -87,10 +89,9 @@ class AnnotationState(Enum):
     FAILED = AnnotationStateProto.ANNOTATION_STATE_FLAGGED  # 2
     ACCEPTED = AnnotationStateProto.ANNOTATION_STATE_RESOLVED  # 3
 
-    def to_filter_str(self) -> str:
-        """Convert to the string used in CEL filters, which uses the proto spelling."""
-        proto_name = {"FAILED": "FLAGGED", "ACCEPTED": "RESOLVED"}.get(self.name, self.name)
-        return f"ANNOTATION_STATE_{proto_name}"
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return AnnotationStateProto.DESCRIPTOR
 
 
 def _linked_channel_to_proto(channel: Channel | CalculatedChannel) -> AnnotationLinkedChannelProto:
@@ -428,7 +429,7 @@ class AnnotationUpdate(AnnotationBase, ModelUpdate[AnnotationProto]):
         proto_msg.annotation_id = self._resource_id
 
 
-class AnnotationLogKind(Enum):
+class AnnotationLogKind(SiftEnum):
     """Enum for the kind of entry in an annotation's history."""
 
     UNSPECIFIED = AnnotationLogKindProto.ANNOTATION_LOG_KIND_UNSPECIFIED  # 0
@@ -436,16 +437,21 @@ class AnnotationLogKind(Enum):
     STATE_UPDATE = AnnotationLogKindProto.ANNOTATION_LOG_KIND_STATE_UPDATE  # 2
     ASSIGNED = AnnotationLogKindProto.ANNOTATION_LOG_KIND_ASSIGNED  # 3
 
-    def to_filter_str(self) -> str:
-        """Convert to the string used in CEL filters.
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return AnnotationLogKindProto.DESCRIPTOR
 
-        Log kinds filter on the bare name, unlike annotation type and state which
-        take the full enum value name.
+    def to_filter_str(self) -> str:
+        """Return the bare member name used in CEL filters, such as `COMMENT`.
+
+        Raises:
+            ValueError: If this is an `UNKNOWN_<value>` member.
         """
+        super().to_filter_str()
         return self.name
 
 
-class AnnotationLogState(Enum):
+class AnnotationLogState(SiftEnum):
     """Enum for the state recorded by a state update log."""
 
     UNSPECIFIED = AnnotationLogStateProto.ANNOTATION_LOG_STATE_UNSPECIFIED  # 0
@@ -454,9 +460,13 @@ class AnnotationLogState(Enum):
     FAILED = AnnotationLogStateProto.ANNOTATION_LOG_STATE_FLAGGED  # 3
     ACCEPTED = AnnotationLogStateProto.ANNOTATION_LOG_STATE_RESOLVED  # 4
 
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return AnnotationLogStateProto.DESCRIPTOR
+
 
 class AnnotationCommentElement(BaseModel):
-    """One element of a comment body: literal text or a user mention.
+    """One element of a comment body: literal text or a user mention. Set exactly one field.
 
     Attributes:
         text: The literal text, when this element is text.
@@ -471,12 +481,6 @@ class AnnotationCommentElement(BaseModel):
     def _user_to_id(cls, value):
         return value._id_or_error if isinstance(value, User) else value
 
-    @model_validator(mode="after")
-    def _validate_exactly_one(self) -> AnnotationCommentElement:
-        if bool(self.text) == bool(self.user_id):
-            raise ValueError("AnnotationCommentElement requires exactly one of text or user_id")
-        return self
-
     @classmethod
     def _from_proto(cls, proto: AnnotationCommentBodyElementProto) -> AnnotationCommentElement:
         if (
@@ -484,9 +488,13 @@ class AnnotationCommentElement(BaseModel):
             == AnnotationCommentBodyElementTypeProto.ANNOTATION_COMMENT_BODY_ELEMENT_TYPE_USER_MENTION
         ):
             return cls(user_id=proto.user_mention.user_id)
-        return cls(text=proto.text)
+        return cls(text=proto.text or None)
 
     def _to_proto(self) -> AnnotationCommentBodyElementProto:
+        # Checked on send, not on construction, so an element type from a newer server
+        # that carries neither field still decodes.
+        if bool(self.text) == bool(self.user_id):
+            raise ValueError("AnnotationCommentElement requires exactly one of text or user_id")
         if self.user_id:
             return AnnotationCommentBodyElementProto(
                 type=AnnotationCommentBodyElementTypeProto.ANNOTATION_COMMENT_BODY_ELEMENT_TYPE_USER_MENTION,

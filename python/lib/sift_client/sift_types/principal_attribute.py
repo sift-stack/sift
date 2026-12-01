@@ -15,20 +15,21 @@ managed through methods on a key instance.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import TYPE_CHECKING, Union
 
 from pydantic import BaseModel
 from sift.principal_attributes.v1 import principal_attributes_pb2 as pa_pb
 
-from sift_client.sift_types._base import BaseType, ModelUpdate
+from sift_client.sift_types._base import BaseType, ModelUpdate, SiftEnum
 from sift_client.sift_types.user import User
 
 if TYPE_CHECKING:
+    from google.protobuf.descriptor import EnumDescriptor
+
     from sift_client.client import SiftClient
 
 
-class PrincipalAttributeValueType(Enum):
+class PrincipalAttributeValueType(SiftEnum):
     """Value type of a principal attribute key."""
 
     ENUM = pa_pb.PRINCIPAL_ATTRIBUTE_VALUE_TYPE_ENUM
@@ -36,12 +37,20 @@ class PrincipalAttributeValueType(Enum):
     NUMBER = pa_pb.PRINCIPAL_ATTRIBUTE_VALUE_TYPE_NUMBER
     SET_OF_ENUM = pa_pb.PRINCIPAL_ATTRIBUTE_VALUE_TYPE_SET_OF_ENUM
 
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return pa_pb.PrincipalAttributeValueType.DESCRIPTOR
 
-class PrincipalType(Enum):
+
+class PrincipalType(SiftEnum):
     """Kind of principal a principal attribute can be assigned to."""
 
     USER = pa_pb.PRINCIPAL_ATTRIBUTE_PRINCIPAL_TYPE_USER
     USER_GROUP = pa_pb.PRINCIPAL_ATTRIBUTE_PRINCIPAL_TYPE_USER_GROUP
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return pa_pb.PrincipalAttributePrincipalType.DESCRIPTOR
 
 
 class PrincipalRef(BaseModel):

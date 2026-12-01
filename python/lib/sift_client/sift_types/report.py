@@ -1,23 +1,25 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import ConfigDict
 from sift.reports.v1.reports_pb2 import Report as ReportProto
+from sift.reports.v1.reports_pb2 import ReportRuleStatus as ReportRuleStatusProto
 from sift.reports.v1.reports_pb2 import ReportRuleSummary as ReportRuleSummaryProto
 from sift.reports.v1.reports_pb2 import ReportTag as ReportTagProto
 
-from sift_client.sift_types._base import BaseType, MappingHelper, ModelUpdate
+from sift_client.sift_types._base import BaseType, MappingHelper, ModelUpdate, SiftEnum
 from sift_client.sift_types.tag import Tag
 from sift_client.util.metadata import metadata_dict_to_proto, metadata_proto_to_dict
 
 if TYPE_CHECKING:
+    from google.protobuf.descriptor import EnumDescriptor
+
     from sift_client.client import SiftClient
 
 
-class ReportRuleStatus(Enum):
+class ReportRuleStatus(SiftEnum):
     """Report rule status."""
 
     UNSPECIFIED = 0
@@ -27,6 +29,10 @@ class ReportRuleStatus(Enum):
     FAILED = 4
     CANCELED = 5
     ERROR = 6
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return ReportRuleStatusProto.DESCRIPTOR
 
 
 class ReportRuleSummary(BaseType[ReportRuleSummaryProto, "ReportRuleSummary"]):

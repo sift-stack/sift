@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel, field_validator, model_validator
@@ -16,21 +15,24 @@ from sift_client.sift_types._base import (
     ModelCreate,
     ModelCreateUpdateBase,
     ModelUpdate,
+    SiftEnum,
 )
 
 if TYPE_CHECKING:
+    from google.protobuf.descriptor import EnumDescriptor
+
     from sift_client.client import SiftClient
     from sift_client.sift_types.user import User
 
 
-class WebhookEventType(Enum):
+class WebhookEventType(SiftEnum):
     """Enum for the events that trigger a webhook."""
 
     RULE_VIOLATION = WebhookEventTypeProto.WEBHOOK_EVENT_TYPE_RULE_VIOLATION  # 1
 
-    def to_filter_str(self) -> str:
-        """Convert to the string used in CEL filters."""
-        return f"WEBHOOK_EVENT_TYPE_{self.name}"
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return WebhookEventTypeProto.DESCRIPTOR
 
 
 class WebhookHttpHeader(BaseModel):
@@ -93,7 +95,7 @@ class Webhook(BaseType[WebhookProto, "Webhook"]):
             name=proto.name,
             organization_id=proto.organization_id,
             target_url=proto.target_url,
-            event_type=(WebhookEventType(proto.event_type) if proto.event_type else None),
+            event_type=WebhookEventType._from_proto_or_none(proto.event_type),
             http_headers=[WebhookHttpHeader._from_proto(header) for header in proto.http_headers],
             created_date=proto.created_date.ToDatetime(tzinfo=timezone.utc),
             modified_date=proto.modified_date.ToDatetime(tzinfo=timezone.utc),
