@@ -37162,6 +37162,43 @@ globally for sync.</p>
     </table>
 
 
+<table>
+      <thead>
+        <tr>
+          <th><span class="doc-section-title">RAISES</span></th>
+          <th><span>DESCRIPTION</span></th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+              <span class="doc-raises-annotation">
+                  <code><span title="TimeoutError">TimeoutError</span></code>
+              </span>
+            </td>
+            <td class="doc-raises-details">
+              <div class="doc-md-description">
+                <p>If the job does not complete within <code>timeout_secs</code>.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+              <span class="doc-raises-annotation">
+                  <code><span title="RuntimeError">RuntimeError</span></code>
+              </span>
+            </td>
+            <td class="doc-raises-details">
+              <div class="doc-md-description">
+                <p>If the job has no status, or a status that this client does
+not know.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
     </div>
 
 </div>
@@ -37381,7 +37418,8 @@ to disable globally for sync.</p>
             </td>
             <td class="doc-raises-details">
               <div class="doc-md-description">
-                <p>If the job fails or is cancelled.</p>
+                <p>If the job fails, is cancelled, has no status, or has a
+status that this client does not know.</p>
               </div>
             </td>
           </tr>
@@ -77402,7 +77440,8 @@ to disable globally for sync.</p>
             </td>
             <td class="doc-raises-details">
               <div class="doc-md-description">
-                <p>If the job fails or is cancelled.</p>
+                <p>If the job fails, is cancelled, has no status, or has a
+status that this client does not know.</p>
               </div>
             </td>
           </tr>
@@ -77579,6 +77618,43 @@ globally for sync.</p>
             <td class="doc-returns-details">
               <div class="doc-md-description">
                 <p>The Job in the completed state.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<table>
+      <thead>
+        <tr>
+          <th><span class="doc-section-title">RAISES</span></th>
+          <th><span>DESCRIPTION</span></th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+              <span class="doc-raises-annotation">
+                  <code><span title="TimeoutError">TimeoutError</span></code>
+              </span>
+            </td>
+            <td class="doc-raises-details">
+              <div class="doc-md-description">
+                <p>If the job does not complete within <code>timeout_secs</code>.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+              <span class="doc-raises-annotation">
+                  <code><span title="RuntimeError">RuntimeError</span></code>
+              </span>
+            </td>
+            <td class="doc-raises-details">
+              <div class="doc-md-description">
+                <p>If the job has no status, or a status that this client does
+not know.</p>
               </div>
             </td>
           </tr>
