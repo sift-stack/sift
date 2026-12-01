@@ -156,6 +156,9 @@ class AnnotationLogsAPI:
 
         Returns:
             The created AnnotationLog.
+
+        Raises:
+            ValueError: If an element sets both or neither of `text` and `user_id`.
         """
         ...
 

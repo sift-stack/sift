@@ -132,6 +132,9 @@ class AnnotationLogsAPIAsync(ResourceBase):
 
         Returns:
             The created AnnotationLog.
+
+        Raises:
+            ValueError: If an element sets both or neither of `text` and `user_id`.
         """
         body = [AnnotationCommentElement(text=text)] if isinstance(text, str) else text
         log = await self._low_level_client.create_annotation_log(

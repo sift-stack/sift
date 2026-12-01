@@ -457,7 +457,7 @@ class AnnotationLogState(SiftEnum):
 
 
 class AnnotationCommentElement(BaseModel):
-    """One element of a comment body: literal text or a user mention.
+    """One element of a comment body: literal text or a user mention. Set exactly one field.
 
     Attributes:
         text: The literal text, when this element is text.
@@ -472,30 +472,20 @@ class AnnotationCommentElement(BaseModel):
     def _user_to_id(cls, value):
         return value._id_or_error if isinstance(value, User) else value
 
-    @model_validator(mode="after")
-    def _validate_exactly_one(self) -> AnnotationCommentElement:
-        if bool(self.text) == bool(self.user_id):
-            raise ValueError("AnnotationCommentElement requires exactly one of text or user_id")
-        return self
-
     @classmethod
-    def _from_proto(
-        cls, proto: AnnotationCommentBodyElementProto
-    ) -> AnnotationCommentElement | None:
-        """Decode a comment element, or return None for a type the client does not model."""
+    def _from_proto(cls, proto: AnnotationCommentBodyElementProto) -> AnnotationCommentElement:
         if (
             proto.type
             == AnnotationCommentBodyElementTypeProto.ANNOTATION_COMMENT_BODY_ELEMENT_TYPE_USER_MENTION
         ):
             return cls(user_id=proto.user_mention.user_id)
-        if (
-            proto.type
-            == AnnotationCommentBodyElementTypeProto.ANNOTATION_COMMENT_BODY_ELEMENT_TYPE_TEXT
-        ):
-            return cls(text=proto.text)
-        return None
+        return cls(text=proto.text or None)
 
     def _to_proto(self) -> AnnotationCommentBodyElementProto:
+        # Checked on send, not on construction, so an element type from a newer server
+        # that carries neither field still decodes.
+        if bool(self.text) == bool(self.user_id):
+            raise ValueError("AnnotationCommentElement requires exactly one of text or user_id")
         if self.user_id:
             return AnnotationCommentBodyElementProto(
                 type=AnnotationCommentBodyElementTypeProto.ANNOTATION_COMMENT_BODY_ELEMENT_TYPE_USER_MENTION,
@@ -543,11 +533,7 @@ class AnnotationLog(BaseType[AnnotationLogProto, "AnnotationLog"]):
                 AnnotationLogState(proto.state_update.state) if which == "state_update" else None
             ),
             comment=(
-                [
-                    element
-                    for e in proto.comment.body
-                    if (element := AnnotationCommentElement._from_proto(e)) is not None
-                ]
+                [AnnotationCommentElement._from_proto(e) for e in proto.comment.body]
                 if which == "comment"
                 else None
             ),
