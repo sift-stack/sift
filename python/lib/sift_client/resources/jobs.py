@@ -215,7 +215,7 @@ class JobsAPIAsync(ResourceBase):
         ) as bar:
             while True:
                 job = await self.get(job_id)
-                bar.title(f"Job {job_id} ({job.job_type.value.lower()}): {job.job_status.value}")
+                bar.title(f"Job {job_id} ({job.job_type.name.lower()}): {job.job_status.name}")
                 bar()
                 if job.job_status in (JobStatus.FINISHED, JobStatus.FAILED, JobStatus.CANCELLED):
                     return job

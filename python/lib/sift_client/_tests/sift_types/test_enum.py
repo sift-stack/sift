@@ -93,10 +93,6 @@ def _next_int(enum_cls: type[SiftEnum]) -> int:
     return max(member.value for member in enum_cls) + 1
 
 
-def _next_proto(proto_enum: Any) -> int:
-    return max(proto_enum.values()) + 1
-
-
 @dataclass
 class Case:
     """How one SiftEnum decodes from, and encodes back to, its proto field.
@@ -116,11 +112,6 @@ class Case:
     @property
     def id(self) -> str:
         return self.enum_cls.__name__
-
-    @property
-    def expected_value(self) -> int | str:
-        """The `.value` of the unknown member: a string enum holds the number as a string."""
-        return str(self.proto_value) if issubclass(self.enum_cls, str) else self.proto_value
 
 
 def _int_case(
@@ -326,28 +317,23 @@ CASES = [
             webhooks_pb2.Webhook(webhook_id="w1", event_type=v)
         ).event_type,
     ),
-    # String enums hold the proto number of an unknown value as a string.
-    Case(
-        JobType,
-        _next_proto(jobs_pb2.JobType),
-        lambda v: _job(v, jobs_pb2.JOB_STATUS_RUNNING).job_type,
-        lambda member: member.to_proto(),
-    ),
-    Case(
-        JobStatus,
-        _next_proto(jobs_pb2.JobStatus),
-        lambda v: _job(jobs_pb2.JOB_TYPE_DATA_IMPORT, v).job_status,
-        lambda member: int(member.value),
-    ),
-    Case(
+    _int_case(JobType, lambda v: _job(v, jobs_pb2.JOB_STATUS_RUNNING).job_type),
+    _int_case(JobStatus, lambda v: _job(jobs_pb2.JOB_TYPE_DATA_IMPORT, v).job_status),
+    _int_case(
         DataImportStatus,
-        _next_proto(data_imports_pb2.DataImportStatus),
         lambda v: DataImport._from_proto(
             data_imports_pb2.DataImport(data_import_id="d1", status=v)
         ).status,
-        lambda member: int(member.value),
     ),
 ]
+
+
+def _sift_enum_subclasses() -> list[type[SiftEnum]]:
+    return [
+        cls
+        for cls in iter_sift_client_classes()
+        if issubclass(cls, SiftEnum) and cls is not SiftEnum
+    ]
 
 
 def _member(enum_cls: type[SiftEnum], decoded: Any) -> SiftEnum:
@@ -378,6 +364,13 @@ class TestUnknownServerValues:
     def test_every_sift_enum_has_a_case(self):
         assert {case.enum_cls for case in CASES} == set(_sift_enum_subclasses())
 
+    @pytest.mark.parametrize("enum_cls", _sift_enum_subclasses(), ids=lambda c: c.__name__)
+    def test_every_member_is_a_number_of_its_proto_enum(self, enum_cls: type[SiftEnum]):
+        numbers = enum_cls._proto_enum().values_by_number
+        for member in enum_cls:
+            assert type(member.value) is int
+            assert member.value in numbers, f"{member!r} is not in {enum_cls._proto_enum().name}"
+
     @pytest.mark.parametrize("case", CASES, ids=lambda case: case.id)
     def test_decode_keeps_raw_value_and_round_trips(
         self, case: Case, enum_warnings: list[warnings.WarningMessage]
@@ -386,14 +379,14 @@ class TestUnknownServerValues:
         member = _member(case.enum_cls, decoded)
 
         assert type(member) is case.enum_cls
-        assert member.value == case.expected_value
-        assert member.name == f"UNKNOWN_{case.expected_value}"
-        assert member is case.enum_cls(case.expected_value)
+        assert member.value == case.proto_value
+        assert member.name == f"UNKNOWN_{case.proto_value}"
+        assert member is case.enum_cls(case.proto_value)
         assert case.encode(decoded) == case.proto_value
 
         case.decode(case.proto_value)
         assert _unknown_value_messages(enum_warnings) == [
-            f"{case.enum_cls.__name__} has no member for value {case.expected_value!r}. "
+            f"{case.enum_cls.__name__} has no member for value {case.proto_value!r}. "
             "The Sift server may be newer than this client. "
             "Upgrade sift-stack-py to decode this value."
         ]
@@ -401,10 +394,6 @@ class TestUnknownServerValues:
 
 class _Color(SiftEnum):
     RED = 1
-
-
-class _Shape(str, SiftEnum):
-    SQUARE = "SQUARE"
 
 
 def test_warning_points_at_the_caller(enum_warnings: list[warnings.WarningMessage]):
@@ -449,7 +438,7 @@ class TestToFilterStr:
             AnnotationState(_next_int(AnnotationState)).to_filter_str()
 
     def test_enum_without_a_proto_enum_raises(self):
-        with pytest.raises(NotImplementedError, match="_Color has no proto enum"):
+        with pytest.raises(NotImplementedError, match="_Color must implement _proto_enum"):
             _Color.RED.to_filter_str()
 
 
@@ -463,32 +452,13 @@ class TestSiftEnumBehavior:
         assert list(_Color) == [_Color.RED]
         assert 40 not in [member.value for member in _Color]
 
-    def test_str_mixin_unknown_proto_number_is_a_str(self):
-        shape = _Shape("7")
-        assert isinstance(shape, str)
-        assert shape == "7"
-        assert shape.value == "7"
-        assert shape.name == "UNKNOWN_7"
-
-    @pytest.mark.parametrize("value", ["CIRCLE", "square", "07", " 7", "7.0", ""])
-    def test_str_mixin_rejects_strings_that_are_not_proto_numbers(self, value: str):
-        before = len(_unknown_members)
-        with pytest.raises(ValueError, match="is not a valid _Shape"):
-            _Shape(value)
-        assert len(_unknown_members) == before
-
-    def test_str_mixin_pydantic_field_rejects_a_misspelled_name(self):
+    def test_pydantic_field_rejects_a_name(self):
         class Model(BaseModel):
             status: JobStatus
 
         with pytest.raises(ValidationError):
-            Model(status="finished")  # type: ignore[arg-type]
-        assert Model(status="FINISHED").status is JobStatus.FINISHED  # type: ignore[arg-type]
-
-    def test_str_mixin_decode_stays_tolerant(self):
-        status = JobStatus.from_proto(99)
-        assert status.name == "UNKNOWN_99"
-        assert JobStatus("99") is status
+            Model(status="FINISHED")  # type: ignore[arg-type]
+        assert Model(status=JobStatus.FINISHED).status is JobStatus.FINISHED
 
     @pytest.mark.parametrize("value", [1.5, None, b"x", (1,)])
     def test_other_value_types_raise(self, value: object):
@@ -500,15 +470,3 @@ class TestSiftEnumBehavior:
         with pytest.raises(ValueError, match="is not a valid _Color"):
             _Color("RED")
         assert len(_unknown_members) == before
-
-    def test_str_mixin_rejects_int(self):
-        with pytest.raises(ValueError, match="is not a valid _Shape"):
-            _Shape(3)  # type: ignore[arg-type]
-
-
-def _sift_enum_subclasses() -> list[type[SiftEnum]]:
-    return [
-        cls
-        for cls in iter_sift_client_classes()
-        if issubclass(cls, SiftEnum) and cls is not SiftEnum
-    ]

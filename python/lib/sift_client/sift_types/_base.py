@@ -12,7 +12,6 @@ from typing import (
     Callable,
     ClassVar,
     Generic,
-    Mapping,
     Protocol,
     TypeVar,
 )
@@ -29,7 +28,7 @@ if TYPE_CHECKING:
     from sift_client.client import SiftClient
 
 
-_unknown_members: dict[tuple[type[Enum], int | str], Enum] = {}
+_unknown_members: dict[tuple[type[Enum], int], Enum] = {}
 _unknown_members_lock = threading.Lock()
 
 ProtoT = TypeVar("ProtoT", bound=message.Message)
@@ -328,16 +327,8 @@ class ModelUpdate(ModelCreateUpdateBase, Generic[ProtoT], ABC):
         raise NotImplementedError("Subclasses must implement this")
 
 
-def _is_proto_number(value: str) -> bool:
-    """Return True if `value` is an integer in canonical string form, such as "7"."""
-    try:
-        return str(int(value)) == value
-    except ValueError:
-        return False
-
-
 class SiftEnum(Enum):
-    """Base for enums that mirror a Sift API proto enum.
+    """Base for enums that mirror a Sift API proto enum. Member values are the proto numbers.
 
     A value this client does not know, such as one a newer server added, decodes to an
     `UNKNOWN_<value>` member that keeps the raw value, so an update sends it back
@@ -353,20 +344,17 @@ class SiftEnum(Enum):
     """
 
     @classmethod
-    def _proto_enum(cls) -> EnumDescriptor | None:
-        """Return the descriptor of the proto enum this enum mirrors, for `to_filter_str`."""
-        return None
+    def _proto_enum(cls) -> EnumDescriptor:
+        """Return the descriptor of the proto enum this enum mirrors. Every subclass implements it."""
+        raise NotImplementedError(f"{cls.__name__} must implement _proto_enum.")
 
     def to_filter_str(self) -> str:
         """Return the proto value name used in CEL filters, such as `ANNOTATION_STATE_FLAGGED`.
 
         Raises:
             ValueError: If this is an `UNKNOWN_<value>` member.
-            NotImplementedError: If the enum does not name its proto enum.
         """
         descriptor = type(self)._proto_enum()
-        if descriptor is None:
-            raise NotImplementedError(f"{type(self).__name__} has no proto enum for filters.")
         proto_value = descriptor.values_by_number.get(self.value)
         if proto_value is None:
             raise ValueError(f"{descriptor.name} has no name for value {self.value!r}.")
@@ -375,16 +363,7 @@ class SiftEnum(Enum):
     @classmethod
     def _missing_(cls, value: object) -> Any:
         # bool is an int subclass, but True and False are not proto enum values.
-        if isinstance(value, bool) or not isinstance(value, (int, str)):
-            return None
-        # Take only the members' value type (int, or str for a `(str, SiftEnum)`), so a
-        # bad value of another type raises instead of adding a member to the cache.
-        if not any(isinstance(value, type(member.value)) for member in cls):
-            return None
-        # A string enum takes only a proto number in string form, which is how
-        # `_from_proto_value` passes an unknown value. Any other string is user input,
-        # such as a misspelled name, and must match a member.
-        if isinstance(value, str) and not _is_proto_number(value):
+        if isinstance(value, bool) or not isinstance(value, int):
             return None
         key = (cls, value)
         with _unknown_members_lock:
@@ -402,11 +381,7 @@ class SiftEnum(Enum):
         with _unknown_members_lock:
             member = _unknown_members.get(key)
             if member is None:
-                member_type: Any = cls._member_type_  # type: ignore[attr-defined]
-                if member_type is object:
-                    member = object.__new__(cls)
-                else:
-                    member = member_type.__new__(cls, value)
+                member = object.__new__(cls)
                 member._value_ = value
                 member._name_ = f"UNKNOWN_{value}"
                 _unknown_members[key] = member
@@ -416,18 +391,3 @@ class SiftEnum(Enum):
     def _from_proto_or_none(cls: type[SiftEnumT], value: int) -> SiftEnumT | None:
         """Map a proto number to a member, or to None for the unspecified value 0."""
         return cls(value) if value else None
-
-    @classmethod
-    def _from_proto_value(
-        cls: type[SiftEnumT], mapping: Mapping[int, SiftEnumT], value: int
-    ) -> SiftEnumT:
-        """Map a proto number through `mapping`, else to an unknown member holding it as a string."""
-        if value in mapping:
-            return mapping[value]
-        return cls(str(value))
-
-    def _to_proto_value(self: SiftEnumT, mapping: Mapping[SiftEnumT, int]) -> int:
-        """Map a member to its proto number. The reverse of `_from_proto_value`."""
-        if self in mapping:
-            return mapping[self]
-        return int(self.value)

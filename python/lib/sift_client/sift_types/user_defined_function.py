@@ -30,6 +30,8 @@ from sift_client.sift_types.rule import Rule  # noqa: TC001
 from sift_client.util.metadata import metadata_dict_to_proto, metadata_proto_to_dict
 
 if TYPE_CHECKING:
+    from google.protobuf.descriptor import EnumDescriptor
+
     from sift_client.client import SiftClient
     from sift_client.sift_types.user import User
 
@@ -41,6 +43,10 @@ class FunctionDataType(SiftEnum):
     NUMERIC = FunctionDataTypeProto.FUNCTION_DATA_TYPE_NUMERIC  # 1
     STRING = FunctionDataTypeProto.FUNCTION_DATA_TYPE_STRING  # 2
     BOOL = FunctionDataTypeProto.FUNCTION_DATA_TYPE_BOOL  # 3
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return FunctionDataTypeProto.DESCRIPTOR
 
 
 class FunctionInput(BaseModel):

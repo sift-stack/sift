@@ -43,9 +43,15 @@ from sift.data_imports.v2.data_imports_pb2 import DataImport as DataImportProto
 from sift.data_imports.v2.data_imports_pb2 import DataImportStatus as DataImportStatusProto
 from sift.data_imports.v2.data_imports_pb2 import Hdf5Config as Hdf5ConfigProto
 from sift.data_imports.v2.data_imports_pb2 import Hdf5DataConfig as Hdf5DataConfigProto
+from sift.data_imports.v2.data_imports_pb2 import (
+    McapComplexTypesImportMode as McapComplexTypesImportModeProto,
+)
 from sift.data_imports.v2.data_imports_pb2 import McapConfig as McapConfigProto
 from sift.data_imports.v2.data_imports_pb2 import McapDataConfig as McapDataConfigProto
 from sift.data_imports.v2.data_imports_pb2 import McapRos2Selector as McapRos2SelectorProto
+from sift.data_imports.v2.data_imports_pb2 import (
+    ParquetComplexTypesImportMode as ParquetComplexTypesImportModeProto,
+)
 from sift.data_imports.v2.data_imports_pb2 import ParquetConfig as ParquetConfigProto
 from sift.data_imports.v2.data_imports_pb2 import ParquetDataColumn as ParquetDataColumnProto
 from sift.data_imports.v2.data_imports_pb2 import (
@@ -61,8 +67,10 @@ from sift.data_imports.v2.data_imports_pb2 import (
     ParquetSingleChannelPerRowSingleChannelConfig as ParquetSingleChannelPerRowSingleChannelConfigProto,
 )
 from sift.data_imports.v2.data_imports_pb2 import ParquetTimeColumn as ParquetTimeColumnProto
+from sift.data_imports.v2.data_imports_pb2 import TdmsComplexComponent as TdmsComplexComponentProto
 from sift.data_imports.v2.data_imports_pb2 import TDMSConfig as TDMSConfigProto
 from sift.data_imports.v2.data_imports_pb2 import TdmsDataConfig as TdmsDataConfigProto
+from sift.data_imports.v2.data_imports_pb2 import TdmsFallbackMethod as TdmsFallbackMethodProto
 from sift.data_imports.v2.data_imports_pb2 import TimeFormat as TimeFormatProto
 from sift.data_imports.v2.data_imports_pb2 import UlogConfig as UlogConfigProto
 from sift.data_imports.v2.data_imports_pb2 import UlogDataConfig as UlogDataConfigProto
@@ -74,6 +82,8 @@ from sift_client.sift_types._base import BaseType, SiftEnum
 from sift_client.sift_types.channel import ChannelBitFieldElement, ChannelDataType
 
 if TYPE_CHECKING:
+    from google.protobuf.descriptor import EnumDescriptor
+
     from sift_client.client import SiftClient
 
 
@@ -93,6 +103,10 @@ class TimeFormat(SiftEnum):
     ABSOLUTE_UNIX_MICROSECONDS = TimeFormatProto.TIME_FORMAT_ABSOLUTE_UNIX_MICROSECONDS
     ABSOLUTE_UNIX_NANOSECONDS = TimeFormatProto.TIME_FORMAT_ABSOLUTE_UNIX_NANOSECONDS
     CUSTOM = TimeFormatProto.TIME_FORMAT_CUSTOM
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return TimeFormatProto.DESCRIPTOR
 
     @property
     def is_relative(self) -> bool:
@@ -495,6 +509,10 @@ class ParquetComplexTypesImportMode(SiftEnum):
     STRING = PARQUET_COMPLEX_TYPES_IMPORT_MODE_STRING
     BYTES = PARQUET_COMPLEX_TYPES_IMPORT_MODE_BYTES
 
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return ParquetComplexTypesImportModeProto.DESCRIPTOR
+
 
 class ParquetTimeColumn(TimeColumnBase):
     """Time column configuration for Parquet imports.
@@ -830,12 +848,20 @@ class TdmsFallbackMethod(SiftEnum):
     IGNORE_ERROR = TDMS_FALLBACK_METHOD_IGNORE_ERROR
     """Skip channels that lack timing information."""
 
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return TdmsFallbackMethodProto.DESCRIPTOR
+
 
 class TdmsComplexComponent(SiftEnum):
     """Selects which component to import from complex-valued TDMS data."""
 
     REAL = TDMS_COMPLEX_COMPONENT_REAL
     IMAGINARY = TDMS_COMPLEX_COMPONENT_IMAGINARY
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return TdmsComplexComponentProto.DESCRIPTOR
 
 
 class TdmsDataColumn(DataColumnBase):
@@ -1300,6 +1326,10 @@ class McapComplexTypesImportMode(SiftEnum):
     STRING = MCAP_COMPLEX_TYPES_IMPORT_MODE_STRING
     BYTES = MCAP_COMPLEX_TYPES_IMPORT_MODE_BYTES
 
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return McapComplexTypesImportModeProto.DESCRIPTOR
+
 
 class McapDataColumn(DataColumnBase):
     """A single MCAP channel selection.
@@ -1504,32 +1534,18 @@ ImportConfig = Union[
 ]
 
 
-class DataImportStatus(str, SiftEnum):
+class DataImportStatus(SiftEnum):
     """Status of a data import."""
 
-    UNSPECIFIED = "UNSPECIFIED"
-    PENDING = "PENDING"
-    IN_PROGRESS = "IN_PROGRESS"
-    SUCCEEDED = "SUCCEEDED"
-    FAILED = "FAILED"
-
-    def to_filter_str(self) -> str:
-        """Convert to the string used in CEL filters."""
-        return f"DATA_IMPORT_STATUS_{self.value}"
+    UNSPECIFIED = DataImportStatusProto.DATA_IMPORT_STATUS_UNSPECIFIED  # 0
+    PENDING = DataImportStatusProto.DATA_IMPORT_STATUS_PENDING  # 1
+    IN_PROGRESS = DataImportStatusProto.DATA_IMPORT_STATUS_IN_PROGRESS  # 2
+    SUCCEEDED = DataImportStatusProto.DATA_IMPORT_STATUS_SUCCEEDED  # 3
+    FAILED = DataImportStatusProto.DATA_IMPORT_STATUS_FAILED  # 4
 
     @classmethod
-    def from_proto(cls, proto_value: int) -> DataImportStatus:
-        """Create from proto enum value."""
-        return cls._from_proto_value(_DATA_IMPORT_STATUS_FROM_PROTO, proto_value)
-
-
-_DATA_IMPORT_STATUS_FROM_PROTO: dict[int, DataImportStatus] = {
-    DataImportStatusProto.DATA_IMPORT_STATUS_UNSPECIFIED: DataImportStatus.UNSPECIFIED,
-    DataImportStatusProto.DATA_IMPORT_STATUS_PENDING: DataImportStatus.PENDING,
-    DataImportStatusProto.DATA_IMPORT_STATUS_IN_PROGRESS: DataImportStatus.IN_PROGRESS,
-    DataImportStatusProto.DATA_IMPORT_STATUS_SUCCEEDED: DataImportStatus.SUCCEEDED,
-    DataImportStatusProto.DATA_IMPORT_STATUS_FAILED: DataImportStatus.FAILED,
-}
+    def _proto_enum(cls) -> EnumDescriptor:
+        return DataImportStatusProto.DESCRIPTOR
 
 
 class DataImport(BaseType[DataImportProto, "DataImport"]):
@@ -1569,7 +1585,7 @@ class DataImport(BaseType[DataImportProto, "DataImport"]):
             proto=proto,
             id_=proto.data_import_id,
             source_url=proto.source_url or None,
-            status=DataImportStatus.from_proto(proto.status),
+            status=DataImportStatus(proto.status),
             error_message=proto.error_message or None,
             warning_messages=list(proto.warning_messages),
             created_date=proto.created_date.ToDatetime(tzinfo=timezone.utc),

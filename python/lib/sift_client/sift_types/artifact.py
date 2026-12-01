@@ -45,6 +45,8 @@ from sift_client.util.metadata import metadata_dict_to_proto, metadata_proto_to_
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from google.protobuf.descriptor import EnumDescriptor
+
     from sift_client.client import SiftClient
     from sift_client.sift_types.user import User
 
@@ -57,6 +59,10 @@ class ArtifactType(SiftEnum):
     BLOB = ArtifactStorageClassProto.ARTIFACT_STORAGE_CLASS_BLOB  # 3
     """Bytes in a remote file that the Sift app offers only as a download."""
 
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return ArtifactStorageClassProto.DESCRIPTOR
+
 
 class ArtifactCreatedVia(SiftEnum):
     """The surface that wrote an artifact."""
@@ -64,6 +70,10 @@ class ArtifactCreatedVia(SiftEnum):
     AGENT = ArtifactCreatedViaProto.ARTIFACT_CREATED_VIA_AGENT  # 1
     CANVAS = ArtifactCreatedViaProto.ARTIFACT_CREATED_VIA_CANVAS  # 2
     UPLOAD = ArtifactCreatedViaProto.ARTIFACT_CREATED_VIA_UPLOAD  # 3
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return ArtifactCreatedViaProto.DESCRIPTOR
 
 
 class ArtifactLinkRelation(SiftEnum):
@@ -80,6 +90,10 @@ class ArtifactLinkRelation(SiftEnum):
     DERIVED_FROM = ArtifactLinkRelationProto.ARTIFACT_LINK_RELATION_DERIVED_FROM  # 3
     """Another artifact this one was derived from."""
 
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return ArtifactLinkRelationProto.DESCRIPTOR
+
 
 class ArtifactEntityType(SiftEnum):
     """The kind of entity an artifact link points at."""
@@ -90,6 +104,10 @@ class ArtifactEntityType(SiftEnum):
     ASSET = ArtifactEntityTypeProto.ARTIFACT_ENTITY_TYPE_ASSET  # 4
     ARTIFACT = ArtifactEntityTypeProto.ARTIFACT_ENTITY_TYPE_ARTIFACT  # 5
     TOOL_USE = ArtifactEntityTypeProto.ARTIFACT_ENTITY_TYPE_TOOL_USE  # 6
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return ArtifactEntityTypeProto.DESCRIPTOR
 
 
 class ArtifactLink(BaseModel):

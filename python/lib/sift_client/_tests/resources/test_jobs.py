@@ -404,7 +404,7 @@ class TestJobsAPIAsync:
         ):
             """An unknown or unspecified status raises instead of polling forever."""
             unknown_job = MagicMock()
-            unknown_job.job_status = JobStatus.from_proto(proto_status)
+            unknown_job.job_status = JobStatus(proto_status)
 
             with patch(
                 "sift_client.resources.jobs.JobsAPIAsync.get",

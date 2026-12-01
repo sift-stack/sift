@@ -28,6 +28,7 @@ from sift_client.sift_types._base import BaseType, MappingHelper, ModelUpdate, S
 from sift_client.util.metadata import metadata_dict_to_proto, metadata_proto_to_dict
 
 if TYPE_CHECKING:
+    from google.protobuf.descriptor import EnumDescriptor
     from sift_stream_bindings import ChannelBitFieldElementPy, ChannelDataTypePy
 
     from sift_client.client import SiftClient
@@ -50,6 +51,10 @@ class ChannelDataType(SiftEnum):
     UINT_32 = channel_pb.CHANNEL_DATA_TYPE_UINT_32
     UINT_64 = channel_pb.CHANNEL_DATA_TYPE_UINT_64
     BYTES = channel_pb.CHANNEL_DATA_TYPE_BYTES
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return channel_pb.ChannelDataType.DESCRIPTOR
 
     def __str__(self) -> str:
         ret = self.name.lower()

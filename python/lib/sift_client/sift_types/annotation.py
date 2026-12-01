@@ -437,6 +437,10 @@ class AnnotationLogKind(SiftEnum):
     STATE_UPDATE = AnnotationLogKindProto.ANNOTATION_LOG_KIND_STATE_UPDATE  # 2
     ASSIGNED = AnnotationLogKindProto.ANNOTATION_LOG_KIND_ASSIGNED  # 3
 
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return AnnotationLogKindProto.DESCRIPTOR
+
     def to_filter_str(self) -> str:
         """Convert to the string used in CEL filters.
 
@@ -454,6 +458,10 @@ class AnnotationLogState(SiftEnum):
     OPEN = AnnotationLogStateProto.ANNOTATION_LOG_STATE_OPEN  # 2
     FAILED = AnnotationLogStateProto.ANNOTATION_LOG_STATE_FLAGGED  # 3
     ACCEPTED = AnnotationLogStateProto.ANNOTATION_LOG_STATE_RESOLVED  # 4
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return AnnotationLogStateProto.DESCRIPTOR
 
 
 class AnnotationCommentElement(BaseModel):

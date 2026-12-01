@@ -11,6 +11,8 @@ from sift_client.sift_types._base import BaseType, ModelUpdate, SiftEnum
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from google.protobuf.descriptor import EnumDescriptor
+
     from sift_client.client import SiftClient
     from sift_client.sift_types.asset import Asset
     from sift_client.sift_types.run import Run
@@ -27,6 +29,10 @@ class RemoteFileEntityType(SiftEnum):
     ANNOTATION_LOGS = EntityType.ENTITY_TYPE_ANNOTATION_LOG  # 4
     TEST_REPORTS = EntityType.ENTITY_TYPE_TEST_REPORT  # 5
     TEST_STEPS = EntityType.ENTITY_TYPE_TEST_STEP  # 6
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return EntityType.DESCRIPTOR
 
     @classmethod
     def from_str(cls, val: str) -> RemoteFileEntityType | None:

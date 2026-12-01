@@ -22,6 +22,8 @@ from sift.resource_attribute.v1 import resource_attribute_pb2 as ra_pb
 from sift_client.sift_types._base import BaseType, ModelUpdate, SiftEnum
 
 if TYPE_CHECKING:
+    from google.protobuf.descriptor import EnumDescriptor
+
     from sift_client.client import SiftClient
     from sift_client.sift_types.asset import Asset
     from sift_client.sift_types.channel import Channel
@@ -36,6 +38,10 @@ class ResourceAttributeValueType(SiftEnum):
     NUMBER = ra_pb.RESOURCE_ATTRIBUTE_KEY_TYPE_NUMBER
     SET_OF_ENUM = ra_pb.RESOURCE_ATTRIBUTE_KEY_TYPE_SET_OF_ENUM
 
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return ra_pb.ResourceAttributeKeyType.DESCRIPTOR
+
 
 class ResourceAttributeEntityType(SiftEnum):
     """Kind of Sift resource a resource attribute can be assigned to."""
@@ -43,6 +49,10 @@ class ResourceAttributeEntityType(SiftEnum):
     ASSET = ra_pb.RESOURCE_ATTRIBUTE_ENTITY_TYPE_ASSET
     CHANNEL = ra_pb.RESOURCE_ATTRIBUTE_ENTITY_TYPE_CHANNEL
     RUN = ra_pb.RESOURCE_ATTRIBUTE_ENTITY_TYPE_RUN
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return ra_pb.ResourceAttributeEntityType.DESCRIPTOR
 
 
 class ResourceAttributeEntity(BaseModel):
