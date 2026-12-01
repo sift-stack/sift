@@ -20,11 +20,7 @@ class SiftIgnoredInputWarning(SiftWarning):
 
 
 class SiftUnknownEnumValueWarning(SiftWarning):
-    """A Sift server sent an enum value that this client does not know.
-
-    Issued once for each enum and value. The value decodes to an `UNKNOWN_<value>`
-    member that keeps the raw value. Upgrade sift-stack-py to decode it.
-    """
+    """A Sift server sent an enum value that this client does not know. See `SiftEnum`."""
 
 
 class SiftReportLifecycleWarning(SiftWarning):

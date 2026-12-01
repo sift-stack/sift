@@ -97,8 +97,7 @@ Additional types are provided for specific use cases. For example:
 - `ChannelBitFieldElement` - Bit field element definition
 - `RuleActionType` - Enum for rule action types
 - `RuleAnnotationType` - Enum for annotation types
-- `SiftEnum` - Base for enums that mirror Sift API enums; an unknown server value decodes
-  to an `UNKNOWN_<value>` member instead of raising
+- `SiftEnum` - Base for enums that mirror Sift API enums
 - `ChannelConfig` - Configuration for data ingestion channels
 - `Flow` - Data flow configuration for ingestion
 - `IngestionConfig` - Complete ingestion configuration

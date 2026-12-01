@@ -337,11 +337,9 @@ def _is_proto_number(value: str) -> bool:
 class SiftEnum(Enum):
     """Base for enums that mirror a Sift API proto enum.
 
-    A newer Sift server can send a value that this client does not know. Instead of
-    raising `ValueError`, the enum returns an unknown member that keeps the raw value,
-    named `UNKNOWN_<value>`. The raw value goes back to the server unchanged when the
-    object is sent in an update. The client issues one `SiftUnknownEnumValueWarning` for
-    each enum and value.
+    A value this client does not know, such as one a newer server added, decodes to an
+    `UNKNOWN_<value>` member that keeps the raw value, so an update sends it back
+    unchanged. Each enum and value issues one `SiftUnknownEnumValueWarning`.
 
     Example:
         ```python
@@ -366,9 +364,8 @@ class SiftEnum(Enum):
         # bool is an int subclass, but True and False are not proto enum values.
         if isinstance(value, bool) or not isinstance(value, (int, str)):
             return None
-        # Take only the type the members' values have, such as int for a proto enum or
-        # str for a `(str, SiftEnum)`. A bad value of another type then raises instead of
-        # adding a member to the cache.
+        # Take only the members' value type (int, or str for a `(str, SiftEnum)`), so a
+        # bad value of another type raises instead of adding a member to the cache.
         if not any(isinstance(value, type(member.value)) for member in cls):
             return None
         # A string enum takes only a proto number in string form, which is how
@@ -411,11 +408,7 @@ class SiftEnum(Enum):
     def _from_proto_value(
         cls: type[SiftEnumT], mapping: Mapping[int, SiftEnumT], value: int
     ) -> SiftEnumT:
-        """Map a proto number to a member of an enum whose values are not proto numbers.
-
-        A number missing from `mapping` maps to an `UNKNOWN_<value>` member whose value
-        is the number as a string. `_to_proto_value` sends that number back.
-        """
+        """Map a proto number through `mapping`, else to an unknown member holding it as a string."""
         if value in mapping:
             return mapping[value]
         return cls(str(value))

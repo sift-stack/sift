@@ -196,8 +196,7 @@ class Artifact(BaseType[ArtifactDetailsProto, "Artifact"]):
     created_by_user_id: str
     created_date: datetime
     artifact_type: ArtifactType | None
-    """None when the storage class is unspecified. A storage class the client does not
-    model decodes to an `UNKNOWN_<value>` member."""
+    """None when the storage class is unspecified."""
     created_via: ArtifactCreatedVia | None
     current_version_id: str
     """The ID of the artifact's latest version."""

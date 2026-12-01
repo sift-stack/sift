@@ -1,10 +1,7 @@
 """Decode every enum field of every `_from_proto` with a value a newer server could send.
 
-The test finds each class in `sift_client` that defines `_from_proto`, reads the proto
-message it takes, and walks the message descriptor for enum fields, including nested,
-repeated, and map fields. For each field it sets the highest defined value + 1 and
-checks that `_from_proto` does not raise. A new type or enum field is covered without
-a change to this test.
+Classes and enum fields are found from the code and the proto descriptors, so a new
+type or field is covered without a change here.
 """
 
 from __future__ import annotations
@@ -166,8 +163,10 @@ def test_every_from_proto_has_a_proto_type():
     ("cls", "proto_class"), DECODERS, ids=[cls.__name__ for cls, _ in DECODERS]
 )
 def test_from_proto_decodes_its_seed(cls: type, proto_class: type):
-    """A decoder that rejects an empty proto needs an entry in SEEDS."""
-    cls._from_proto(_seed(cls, proto_class))  # type: ignore[attr-defined]
+    try:
+        cls._from_proto(_seed(cls, proto_class))  # type: ignore[attr-defined]
+    except Exception as exc:
+        pytest.fail(f"Add a SEEDS entry for {_qualname(cls)}: {exc!r}")
 
 
 @pytest.mark.parametrize(("cls", "proto_class", "path"), _cases())
