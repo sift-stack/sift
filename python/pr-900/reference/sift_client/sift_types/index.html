@@ -33260,8 +33260,7 @@ convenience.</p>
 <li><code>ChannelBitFieldElement</code> - Bit field element definition</li>
 <li><code>RuleActionType</code> - Enum for rule action types</li>
 <li><code>RuleAnnotationType</code> - Enum for annotation types</li>
-<li><code>SiftEnum</code> - Base for enums that mirror Sift API enums; an unknown server value decodes
-  to an <code>UNKNOWN_&lt;value&gt;</code> member instead of raising</li>
+<li><code>SiftEnum</code> - Base for enums that mirror Sift API enums</li>
 <li><code>ChannelConfig</code> - Configuration for data ingestion channels</li>
 <li><code>Flow</code> - Data flow configuration for ingestion</li>
 <li><code>IngestionConfig</code> - Complete ingestion configuration</li>
@@ -35094,11 +35093,9 @@ internal state with the updated values from the API.</p>
 
 
         <p>Base for enums that mirror a Sift API proto enum.</p>
-<p>A newer Sift server can send a value that this client does not know. Instead of
-raising <code>ValueError</code>, the enum returns an unknown member that keeps the raw value,
-named <code>UNKNOWN_&lt;value&gt;</code>. The raw value goes back to the server unchanged when the
-object is sent in an update. The client issues one <code>SiftUnknownEnumValueWarning</code> for
-each enum and value.</p>
+<p>A value this client does not know, such as one a newer server added, decodes to an
+<code>UNKNOWN_&lt;value&gt;</code> member that keeps the raw value, so an update sends it back
+unchanged. Each enum and value issues one <code>SiftUnknownEnumValueWarning</code>.</p>
 
 
 <details class="example" open>
@@ -40975,8 +40972,7 @@ artifact was fetched with a pinned version.</p>
 
     <div class="doc doc-contents ">
 
-        <p>None when the storage class is unspecified. A storage class the client does not
-model decodes to an <code>UNKNOWN_&lt;value&gt;</code> member.</p>
+        <p>None when the storage class is unspecified.</p>
 
     </div>
 
