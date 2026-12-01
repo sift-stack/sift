@@ -9,19 +9,16 @@ a change to this test.
 
 from __future__ import annotations
 
-import importlib
 import inspect
-import logging
-import pkgutil
 import sys
-from typing import Any, Callable, Iterator
+from typing import Any, Callable
 
 import pytest
-from sift.annotation_logs.v1.annotation_logs_pb2 import AnnotationCommentBodyElement
 from sift.rules.v1.rules_pb2 import Rule as RuleProto
 
-import sift_client
-from sift_client.sift_types._base import logger as enum_logger
+from sift_client._tests.util.sift_client_classes import iter_sift_client_classes
+
+pytestmark = pytest.mark.filterwarnings("ignore::sift_client.errors.SiftUnknownEnumValueWarning")
 
 # Nested messages deeper than this are not walked. The cycle guard stops recursive
 # messages first.
@@ -45,9 +42,6 @@ def _rule_seed() -> RuleProto:
 # A starting proto for decoders that reject an empty message for reasons unrelated
 # to enums.
 SEEDS: dict[str, Callable[[], Any]] = {
-    "sift_client.sift_types.annotation.AnnotationCommentElement": lambda: (
-        AnnotationCommentBodyElement(text="x")
-    ),
     "sift_client.sift_types.rule.Rule": _rule_seed,
 }
 
@@ -60,29 +54,24 @@ def _decoders() -> tuple[list[tuple[type, Any]], list[str]]:
     """Return (class, proto class) for each `_from_proto`, and the unresolved classes."""
     found: list[tuple[type, Any]] = []
     unresolved: list[str] = []
-    for info in pkgutil.walk_packages(sift_client.__path__, "sift_client."):
-        if "._tests" in info.name:
+    for cls in iter_sift_client_classes():
+        if "_from_proto" not in vars(cls):
             continue
-        module = importlib.import_module(info.name)
-        for cls in vars(module).values():
-            if (
-                not inspect.isclass(cls)
-                or cls.__module__ != module.__name__
-                or "_from_proto" not in vars(cls)
-            ):
-                continue
-            first = next(iter(inspect.signature(cls._from_proto).parameters.values()))
-            annotation = first.annotation
-            if isinstance(annotation, str):
-                try:
-                    annotation = eval(annotation, vars(sys.modules[cls.__module__]))
-                except Exception:
-                    annotation = None
-            if getattr(annotation, "DESCRIPTOR", None) is None:
-                unresolved.append(_qualname(cls))
-                continue
-            found.append((cls, annotation))
+        first = next(iter(inspect.signature(cls._from_proto).parameters.values()))  # type: ignore[attr-defined]
+        annotation = first.annotation
+        if isinstance(annotation, str):
+            try:
+                annotation = eval(annotation, vars(sys.modules[cls.__module__]))
+            except Exception:
+                annotation = None
+        if getattr(annotation, "DESCRIPTOR", None) is None:
+            unresolved.append(_qualname(cls))
+            continue
+        found.append((cls, annotation))
     return found, unresolved
+
+
+DECODERS, UNRESOLVED = _decoders()
 
 
 def _is_map(field: Any) -> bool:
@@ -97,10 +86,9 @@ def _is_repeated(field: Any) -> bool:
     return bool(field.label == field.LABEL_REPEATED)
 
 
-def _leaf_enum(field: Any) -> Any:
-    if _is_map(field):
-        return field.message_type.fields_by_name["value"].enum_type
-    return field.enum_type
+def _target(field: Any) -> Any:
+    """Return the field that holds the data: the value field of a map, else the field."""
+    return field.message_type.fields_by_name["value"] if _is_map(field) else field
 
 
 def _enum_paths(descriptor: Any, depth: int = 0, seen: tuple[str, ...] = ()) -> list[list[Any]]:
@@ -110,22 +98,16 @@ def _enum_paths(descriptor: Any, depth: int = 0, seen: tuple[str, ...] = ()) -> 
     seen = (*seen, descriptor.full_name)
     paths: list[list[Any]] = []
     for field in descriptor.fields:
-        if _is_map(field):
-            value = field.message_type.fields_by_name["value"]
-            if value.enum_type is not None:
+        target = _target(field)
+        if target.enum_type is not None:
+            # Well-known types such as google.protobuf.NullValue are closed.
+            if not target.enum_type.full_name.startswith("google."):
                 paths.append([field])
-            elif value.message_type is not None:
-                paths.extend(
-                    [field, *rest] for rest in _enum_paths(value.message_type, depth + 1, seen)
-                )
-        elif field.enum_type is not None:
-            paths.append([field])
-        elif field.message_type is not None:
+        elif target.message_type is not None:
             paths.extend(
-                [field, *rest] for rest in _enum_paths(field.message_type, depth + 1, seen)
+                [field, *rest] for rest in _enum_paths(target.message_type, depth + 1, seen)
             )
-    # Well-known types such as google.protobuf.NullValue are closed.
-    return [path for path in paths if not _leaf_enum(path[-1]).full_name.startswith("google.")]
+    return paths
 
 
 def _map_key(field: Any) -> Any:
@@ -158,22 +140,17 @@ def _set_path(message: Any, path: list[Any], number: int) -> None:
     _set_path(child, rest, number)
 
 
-def _cases() -> Iterator[Any]:
-    decoders, _ = _decoders()
-    for cls, proto_class in decoders:
-        for path in _enum_paths(proto_class.DESCRIPTOR):
-            field_path = ".".join(field.name for field in path)
-            yield pytest.param(cls, proto_class, path, id=f"{cls.__name__}.{field_path}")
-
-
-@pytest.fixture(autouse=True)
-def _quiet_enum_warnings() -> Iterator[None]:
-    previous = enum_logger.level
-    enum_logger.setLevel(logging.ERROR)
-    try:
-        yield
-    finally:
-        enum_logger.setLevel(previous)
+def _cases() -> list[Any]:
+    return [
+        pytest.param(
+            cls,
+            proto_class,
+            path,
+            id=f"{cls.__name__}.{'.'.join(field.name for field in path)}",
+        )
+        for cls, proto_class in DECODERS
+        for path in _enum_paths(proto_class.DESCRIPTOR)
+    ]
 
 
 def _seed(cls: type, proto_class: type) -> Any:
@@ -182,20 +159,20 @@ def _seed(cls: type, proto_class: type) -> Any:
 
 
 def test_every_from_proto_has_a_proto_type():
-    _, unresolved = _decoders()
-    assert sorted(set(unresolved) - NO_PROTO_TYPE) == []
+    assert sorted(set(UNRESOLVED) - NO_PROTO_TYPE) == []
 
 
-@pytest.mark.parametrize("cls", [cls for cls, _ in _decoders()[0]], ids=lambda c: c.__name__)
-def test_from_proto_decodes_its_seed(cls: type):
+@pytest.mark.parametrize(
+    ("cls", "proto_class"), DECODERS, ids=[cls.__name__ for cls, _ in DECODERS]
+)
+def test_from_proto_decodes_its_seed(cls: type, proto_class: type):
     """A decoder that rejects an empty proto needs an entry in SEEDS."""
-    proto_class = dict(_decoders()[0])[cls]
     cls._from_proto(_seed(cls, proto_class))  # type: ignore[attr-defined]
 
 
-@pytest.mark.parametrize(("cls", "proto_class", "path"), list(_cases()))
+@pytest.mark.parametrize(("cls", "proto_class", "path"), _cases())
 def test_from_proto_decodes_unknown_enum_value(cls: type, proto_class: type, path: list[Any]):
     proto = _seed(cls, proto_class)
-    unknown = max(value.number for value in _leaf_enum(path[-1]).values) + 1
+    unknown = max(value.number for value in _target(path[-1]).enum_type.values) + 1
     _set_path(proto, path, unknown)
     cls._from_proto(proto)  # type: ignore[attr-defined]

@@ -1314,6 +1314,7 @@ class TestDataImportStatus:
             == DataImportStatus.UNSPECIFIED
         )
 
+    @pytest.mark.filterwarnings("ignore::sift_client.errors.SiftUnknownEnumValueWarning")
     def test_unknown_future_value_keeps_raw_value(self):
         status = DataImportStatus.from_proto(100)
         assert status.name == "UNKNOWN_100"

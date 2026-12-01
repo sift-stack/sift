@@ -395,6 +395,30 @@ class TestJobsAPIAsync:
                     )
 
         @pytest.mark.asyncio
+        @pytest.mark.filterwarnings("ignore::sift_client.errors.SiftUnknownEnumValueWarning")
+        @pytest.mark.parametrize(
+            ("proto_status", "match"), [(99, "status UNKNOWN_99"), (0, "UNSPECIFIED")]
+        )
+        async def test_raises_on_status_that_never_completes(
+            self, jobs_api_async, proto_status, match
+        ):
+            """An unknown or unspecified status raises instead of polling forever."""
+            unknown_job = MagicMock()
+            unknown_job.job_status = JobStatus.from_proto(proto_status)
+
+            with patch(
+                "sift_client.resources.jobs.JobsAPIAsync.get",
+                new_callable=AsyncMock,
+                return_value=unknown_job,
+            ) as mock_get:
+                with pytest.raises(RuntimeError, match=match):
+                    await jobs_api_async.wait_until_complete(
+                        job="test-job-id", polling_interval_secs=0.01, show_progress=False
+                    )
+
+            mock_get.assert_called_once()
+
+        @pytest.mark.asyncio
         async def test_concurrent_wait_with_progress_disabled(self, jobs_api_async):
             """Concurrent wait_until_complete calls with show_progress=False should not raise."""
             mock_job = MagicMock()

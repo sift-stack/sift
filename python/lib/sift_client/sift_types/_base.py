@@ -12,9 +12,9 @@ from typing import (
     Callable,
     ClassVar,
     Generic,
+    Mapping,
     Protocol,
     TypeVar,
-    cast,
 )
 
 from google.protobuf import field_mask_pb2, message
@@ -32,6 +32,7 @@ _unknown_members_lock = threading.Lock()
 
 ProtoT = TypeVar("ProtoT", bound=message.Message)
 SelfT = TypeVar("SelfT", bound="BaseType")
+SiftEnumT = TypeVar("SiftEnumT", bound="SiftEnum")
 
 
 class BaseTypeProtocol(Protocol):
@@ -325,6 +326,14 @@ class ModelUpdate(ModelCreateUpdateBase, Generic[ProtoT], ABC):
         raise NotImplementedError("Subclasses must implement this")
 
 
+def _is_proto_number(value: str) -> bool:
+    """Return True if `value` is an integer in canonical string form, such as "7"."""
+    try:
+        return str(int(value)) == value
+    except ValueError:
+        return False
+
+
 class SiftEnum(Enum):
     """Base for enums that mirror a Sift API proto enum.
 
@@ -344,30 +353,75 @@ class SiftEnum(Enum):
     """
 
     @classmethod
+    def _sift_package(cls) -> str:
+        """Return the package that the unknown-value warning tells the user to upgrade.
+
+        A package that subclasses `SiftEnum` for its own enums overrides this to name
+        itself. It is a method because a plain attribute in an enum body becomes a member.
+        """
+        return "sift-stack-py"
+
+    @classmethod
     def _missing_(cls, value: object) -> Any:
         # bool is an int subclass, but True and False are not proto enum values.
         if isinstance(value, bool) or not isinstance(value, (int, str)):
             return None
-        member_type: Any = cls._member_type_  # type: ignore[attr-defined]
-        # A mixin enum such as `(str, SiftEnum)` only takes values of its mixin type.
-        if member_type is not object and not isinstance(value, member_type):
+        # Take only the type the members' values have, such as int for a proto enum or
+        # str for a `(str, SiftEnum)`. A bad value of another type then raises instead of
+        # adding a member to the cache.
+        if not any(isinstance(value, type(member.value)) for member in cls):
+            return None
+        # A string enum takes only a proto number in string form, which is how
+        # `_from_proto_value` passes an unknown value. Any other string is user input,
+        # such as a misspelled name, and must match a member.
+        if isinstance(value, str) and not _is_proto_number(value):
             return None
         key = (cls, value)
         with _unknown_members_lock:
             member = _unknown_members.get(key)
-            if member is not None:
-                return member
-            if member_type is object:
-                member = object.__new__(cls)
-            else:
-                member = cast("Any", member_type).__new__(cls, value)
-            member._value_ = value
-            member._name_ = f"UNKNOWN_{value}"
-            _unknown_members[key] = member
+        if member is not None:
+            return member
+        # Warn before the member is cached. When warnings are errors, every lookup of
+        # the value then raises, instead of only the first.
         warnings.warn(
             f"{cls.__name__} has no member for value {value!r}. The Sift server may be "
-            "newer than this client. Upgrade sift-stack-py to decode this value.",
+            f"newer than this client. Upgrade {cls._sift_package()} to decode this value.",
             SiftUnknownEnumValueWarning,
             stacklevel=caller_stacklevel(),
         )
+        with _unknown_members_lock:
+            member = _unknown_members.get(key)
+            if member is None:
+                member_type: Any = cls._member_type_  # type: ignore[attr-defined]
+                if member_type is object:
+                    member = object.__new__(cls)
+                else:
+                    member = member_type.__new__(cls, value)
+                member._value_ = value
+                member._name_ = f"UNKNOWN_{value}"
+                _unknown_members[key] = member
         return member
+
+    @classmethod
+    def _from_proto_or_none(cls: type[SiftEnumT], value: int) -> SiftEnumT | None:
+        """Map a proto number to a member, or to None for the unspecified value 0."""
+        return cls(value) if value else None
+
+    @classmethod
+    def _from_proto_value(
+        cls: type[SiftEnumT], mapping: Mapping[int, SiftEnumT], value: int
+    ) -> SiftEnumT:
+        """Map a proto number to a member of an enum whose values are not proto numbers.
+
+        A number missing from `mapping` maps to an `UNKNOWN_<value>` member whose value
+        is the number as a string. `_to_proto_value` sends that number back.
+        """
+        if value in mapping:
+            return mapping[value]
+        return cls(str(value))
+
+    def _to_proto_value(self: SiftEnumT, mapping: Mapping[SiftEnumT, int]) -> int:
+        """Map a member to its proto number. The reverse of `_from_proto_value`."""
+        if self in mapping:
+            return mapping[self]
+        return int(self.value)

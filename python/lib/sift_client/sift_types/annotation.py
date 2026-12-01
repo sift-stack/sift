@@ -478,13 +478,21 @@ class AnnotationCommentElement(BaseModel):
         return self
 
     @classmethod
-    def _from_proto(cls, proto: AnnotationCommentBodyElementProto) -> AnnotationCommentElement:
+    def _from_proto(
+        cls, proto: AnnotationCommentBodyElementProto
+    ) -> AnnotationCommentElement | None:
+        """Decode a comment element, or return None for a type the client does not model."""
         if (
             proto.type
             == AnnotationCommentBodyElementTypeProto.ANNOTATION_COMMENT_BODY_ELEMENT_TYPE_USER_MENTION
         ):
             return cls(user_id=proto.user_mention.user_id)
-        return cls(text=proto.text)
+        if (
+            proto.type
+            == AnnotationCommentBodyElementTypeProto.ANNOTATION_COMMENT_BODY_ELEMENT_TYPE_TEXT
+        ):
+            return cls(text=proto.text)
+        return None
 
     def _to_proto(self) -> AnnotationCommentBodyElementProto:
         if self.user_id:
@@ -496,11 +504,6 @@ class AnnotationCommentElement(BaseModel):
             type=AnnotationCommentBodyElementTypeProto.ANNOTATION_COMMENT_BODY_ELEMENT_TYPE_TEXT,
             text=self.text or "",
         )
-
-
-_USER_MENTION = (
-    AnnotationCommentBodyElementTypeProto.ANNOTATION_COMMENT_BODY_ELEMENT_TYPE_USER_MENTION
-)
 
 
 class AnnotationLog(BaseType[AnnotationLogProto, "AnnotationLog"]):
@@ -540,10 +543,9 @@ class AnnotationLog(BaseType[AnnotationLogProto, "AnnotationLog"]):
             ),
             comment=(
                 [
-                    AnnotationCommentElement._from_proto(e)
+                    element
                     for e in proto.comment.body
-                    # Skip an element type from a newer server that has no text.
-                    if e.type == _USER_MENTION or e.text
+                    if (element := AnnotationCommentElement._from_proto(e)) is not None
                 ]
                 if which == "comment"
                 else None

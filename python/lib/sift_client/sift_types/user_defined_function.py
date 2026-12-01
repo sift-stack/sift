@@ -107,9 +107,7 @@ class UserDefinedFunctionVersion(BaseType[UserDefinedFunctionProto, "UserDefined
             ],
             created_date=proto.created_date.ToDatetime(tzinfo=timezone.utc),
             created_by_user_id=proto.created_by_user_id,
-            output_type=(
-                FunctionDataType(proto.function_output_type) if proto.function_output_type else None
-            ),
+            output_type=(FunctionDataType._from_proto_or_none(proto.function_output_type)),
             _client=sift_client,
         )
 

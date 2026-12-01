@@ -331,7 +331,7 @@ class UserDefinedFunctionsLowLevelClient(LowLevelClientBase, WithGrpcClient):
         output_type = response.success.user_defined_function.function_output_type
         return UserDefinedFunctionValidation(
             is_valid=True,
-            output_type=FunctionDataType(output_type) if output_type else None,
+            output_type=FunctionDataType._from_proto_or_none(output_type),
         )
 
     async def get_dependents(

@@ -193,6 +193,11 @@ class JobsAPIAsync(ResourceBase):
 
         Returns:
             The Job in the completed state.
+
+        Raises:
+            TimeoutError: If the job does not complete within ``timeout_secs``.
+            RuntimeError: If the job has no status, or a status that this client does
+                not know.
         """
         job_id = job._id_or_error if isinstance(job, Job) else job
         if show_progress is None:
@@ -214,6 +219,16 @@ class JobsAPIAsync(ResourceBase):
                 bar()
                 if job.job_status in (JobStatus.FINISHED, JobStatus.FAILED, JobStatus.CANCELLED):
                     return job
+                if job.job_status is JobStatus.UNSPECIFIED:
+                    # A real job never reports this, and it is not final.
+                    raise RuntimeError(f"Job {job_id} has no status (UNSPECIFIED).")
+                if job.job_status.name not in JobStatus.__members__:
+                    # The client cannot tell whether a status it does not know is final,
+                    # so polling could go on forever.
+                    raise RuntimeError(
+                        f"Job {job_id} has status {job.job_status.name}, which this client "
+                        "does not know. Upgrade sift-stack-py to wait on this job."
+                    )
                 if timeout_secs is not None and (time.monotonic() - start) >= timeout_secs:
                     raise TimeoutError(
                         f"Job {job_id} did not complete within {timeout_secs} seconds"
@@ -254,7 +269,8 @@ class JobsAPIAsync(ResourceBase):
             List of paths to the downloaded/extracted files.
 
         Raises:
-            RuntimeError: If the job fails or is cancelled.
+            RuntimeError: If the job fails, is cancelled, has no status, or has a
+                status that this client does not know.
             TimeoutError: If the job does not complete within timeout_secs.
         """
         job_id = job._id_or_error if isinstance(job, Job) else job

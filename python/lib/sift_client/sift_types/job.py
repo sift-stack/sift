@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 class JobType(str, SiftEnum):
     """Type of job."""
 
+    UNSPECIFIED = "UNSPECIFIED"
     RULE_EVALUATION = "RULE_EVALUATION"
     DATA_IMPORT = "DATA_IMPORT"
     DATA_EXPORT = "DATA_EXPORT"
@@ -35,36 +36,27 @@ class JobType(str, SiftEnum):
 
     def to_proto(self) -> int:
         """Convert to proto enum value."""
-        mapping = {
-            JobType.RULE_EVALUATION: JobTypeProto.JOB_TYPE_RULE_EVALUATION,
-            JobType.DATA_IMPORT: JobTypeProto.JOB_TYPE_DATA_IMPORT,
-            JobType.DATA_EXPORT: JobTypeProto.JOB_TYPE_DATA_EXPORT,
-        }
-        if self in mapping:
-            return mapping[self]
-        # An unknown member from `from_proto` holds the proto number as a string.
-        return int(self.value)
+        return self._to_proto_value(_JOB_TYPE_TO_PROTO)
 
     @classmethod
     def from_proto(cls, proto_value: int) -> JobType:
-        """Create from proto enum value.
+        """Create from proto enum value."""
+        return cls._from_proto_value(_JOB_TYPE_FROM_PROTO, proto_value)
 
-        An unknown value maps to an `UNKNOWN_<value>` member whose value is the proto
-        number as a string.
-        """
-        mapping: dict[int, JobType] = {
-            JobTypeProto.JOB_TYPE_RULE_EVALUATION: JobType.RULE_EVALUATION,
-            JobTypeProto.JOB_TYPE_DATA_IMPORT: JobType.DATA_IMPORT,
-            JobTypeProto.JOB_TYPE_DATA_EXPORT: JobType.DATA_EXPORT,
-        }
-        if proto_value in mapping:
-            return mapping[proto_value]
-        return cls(str(proto_value))
+
+_JOB_TYPE_TO_PROTO: dict[JobType, int] = {
+    JobType.UNSPECIFIED: JobTypeProto.JOB_TYPE_UNSPECIFIED,
+    JobType.RULE_EVALUATION: JobTypeProto.JOB_TYPE_RULE_EVALUATION,
+    JobType.DATA_IMPORT: JobTypeProto.JOB_TYPE_DATA_IMPORT,
+    JobType.DATA_EXPORT: JobTypeProto.JOB_TYPE_DATA_EXPORT,
+}
+_JOB_TYPE_FROM_PROTO = {number: member for member, number in _JOB_TYPE_TO_PROTO.items()}
 
 
 class JobStatus(str, SiftEnum):
     """Status of a job."""
 
+    UNSPECIFIED = "UNSPECIFIED"
     CREATED = "CREATED"
     RUNNING = "RUNNING"
     FINISHED = "FINISHED"
@@ -78,22 +70,19 @@ class JobStatus(str, SiftEnum):
 
     @classmethod
     def from_proto(cls, proto_value: int) -> JobStatus:
-        """Create from proto enum value.
+        """Create from proto enum value."""
+        return cls._from_proto_value(_JOB_STATUS_FROM_PROTO, proto_value)
 
-        An unknown value maps to an `UNKNOWN_<value>` member whose value is the proto
-        number as a string.
-        """
-        mapping: dict[int, JobStatus] = {
-            JobStatusProto.JOB_STATUS_CREATED: JobStatus.CREATED,
-            JobStatusProto.JOB_STATUS_RUNNING: JobStatus.RUNNING,
-            JobStatusProto.JOB_STATUS_FINISHED: JobStatus.FINISHED,
-            JobStatusProto.JOB_STATUS_FAILED: JobStatus.FAILED,
-            JobStatusProto.JOB_STATUS_CANCELLED: JobStatus.CANCELLED,
-            JobStatusProto.JOB_STATUS_CANCEL_REQUESTED: JobStatus.CANCEL_REQUESTED,
-        }
-        if proto_value in mapping:
-            return mapping[proto_value]
-        return cls(str(proto_value))
+
+_JOB_STATUS_FROM_PROTO: dict[int, JobStatus] = {
+    JobStatusProto.JOB_STATUS_UNSPECIFIED: JobStatus.UNSPECIFIED,
+    JobStatusProto.JOB_STATUS_CREATED: JobStatus.CREATED,
+    JobStatusProto.JOB_STATUS_RUNNING: JobStatus.RUNNING,
+    JobStatusProto.JOB_STATUS_FINISHED: JobStatus.FINISHED,
+    JobStatusProto.JOB_STATUS_FAILED: JobStatus.FAILED,
+    JobStatusProto.JOB_STATUS_CANCELLED: JobStatus.CANCELLED,
+    JobStatusProto.JOB_STATUS_CANCEL_REQUESTED: JobStatus.CANCEL_REQUESTED,
+}
 
 
 class DataImportStatusDetails(BaseModel):

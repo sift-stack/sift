@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import importlib
-import inspect
-import logging
-import pkgutil
+import asyncio
+import threading
+import warnings
 from dataclasses import dataclass
-from enum import Enum
 from typing import Any, Callable, Iterator
 
 import pytest
+from pydantic import BaseModel, ValidationError
 from sift.annotation_logs.v1 import annotation_logs_pb2
 from sift.annotations.v1 import annotations_pb2
 from sift.artifacts.v1 import artifacts_pb2
@@ -27,11 +26,10 @@ from sift.rules.v1 import rules_pb2
 from sift.test_reports.v1 import test_reports_pb2
 from sift.webhooks.v1 import webhooks_pb2
 
-import sift_client.resources
-import sift_client.sift_types
+from sift_client._tests.util.sift_client_classes import iter_sift_client_classes
+from sift_client.errors import SiftUnknownEnumValueWarning
 from sift_client.sift_types import SiftEnum
 from sift_client.sift_types._base import _unknown_members
-from sift_client.sift_types._base import logger as enum_logger
 from sift_client.sift_types.annotation import (
     Annotation,
     AnnotationLog,
@@ -91,7 +89,7 @@ from sift_client.sift_types.user_defined_function import FunctionDataType, Funct
 from sift_client.sift_types.webhook import Webhook, WebhookEventType
 
 
-def _next_int(enum_cls: type[Enum]) -> int:
+def _next_int(enum_cls: type[SiftEnum]) -> int:
     return max(member.value for member in enum_cls) + 1
 
 
@@ -108,18 +106,21 @@ class Case:
         proto_value: An unknown proto number for the field.
         decode: Builds a proto that holds `proto_value` and returns the decoded member.
         encode: Encodes the decoded member back to its proto number.
-        expected_value: The `.value` of the unknown member.
     """
 
     enum_cls: type[SiftEnum]
     proto_value: int
     decode: Callable[[Any], Any]
     encode: Callable[[Any], int]
-    expected_value: int | str
 
     @property
     def id(self) -> str:
         return self.enum_cls.__name__
+
+    @property
+    def expected_value(self) -> int | str:
+        """The `.value` of the unknown member: a string enum holds the number as a string."""
+        return str(self.proto_value) if issubclass(self.enum_cls, str) else self.proto_value
 
 
 def _int_case(
@@ -127,8 +128,7 @@ def _int_case(
     decode: Callable[[Any], Any],
     encode: Callable[[Any], int] = lambda member: member.value,
 ) -> Case:
-    value = _next_int(enum_cls)
-    return Case(enum_cls, value, decode, encode, value)
+    return Case(enum_cls, _next_int(enum_cls), decode, encode)
 
 
 def _annotation(**fields: Any) -> Annotation:
@@ -332,14 +332,12 @@ CASES = [
         _next_proto(jobs_pb2.JobType),
         lambda v: _job(v, jobs_pb2.JOB_STATUS_RUNNING).job_type,
         lambda member: member.to_proto(),
-        str(_next_proto(jobs_pb2.JobType)),
     ),
     Case(
         JobStatus,
         _next_proto(jobs_pb2.JobStatus),
         lambda v: _job(jobs_pb2.JOB_TYPE_DATA_IMPORT, v).job_status,
         lambda member: int(member.value),
-        str(_next_proto(jobs_pb2.JobStatus)),
     ),
     Case(
         DataImportStatus,
@@ -348,7 +346,6 @@ CASES = [
             data_imports_pb2.DataImport(data_import_id="d1", status=v)
         ).status,
         lambda member: int(member.value),
-        str(_next_proto(data_imports_pb2.DataImportStatus)),
     ),
 ]
 
@@ -363,27 +360,18 @@ def _member(enum_cls: type[SiftEnum], decoded: Any) -> SiftEnum:
     raise AssertionError(f"no {enum_cls.__name__} on {decoded!r}")
 
 
-class _ListHandler(logging.Handler):
-    def __init__(self) -> None:
-        super().__init__(logging.WARNING)
-        self.messages: list[str] = []
-
-    def emit(self, record: logging.LogRecord) -> None:
-        self.messages.append(record.getMessage())
-
-
 @pytest.fixture
-def enum_warnings() -> Iterator[list[str]]:
-    # The Sift pytest plugin stops `sift_client` logs from propagating, so `caplog`
-    # cannot see them. Attach a handler to the enum logger itself.
-    handler = _ListHandler()
-    enum_logger.addHandler(handler)
+def enum_warnings() -> Iterator[list[warnings.WarningMessage]]:
+    """Record every warning issued during the test."""
     # Forget unknown members from earlier tests so each test sees its first warning.
     _unknown_members.clear()
-    try:
-        yield handler.messages
-    finally:
-        enum_logger.removeHandler(handler)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        yield caught
+
+
+def _unknown_value_messages(caught: list[warnings.WarningMessage]) -> list[str]:
+    return [str(w.message) for w in caught if w.category is SiftUnknownEnumValueWarning]
 
 
 class TestUnknownServerValues:
@@ -391,7 +379,9 @@ class TestUnknownServerValues:
         assert {case.enum_cls for case in CASES} == set(_sift_enum_subclasses())
 
     @pytest.mark.parametrize("case", CASES, ids=lambda case: case.id)
-    def test_decode_keeps_raw_value_and_round_trips(self, case: Case, enum_warnings: list[str]):
+    def test_decode_keeps_raw_value_and_round_trips(
+        self, case: Case, enum_warnings: list[warnings.WarningMessage]
+    ):
         decoded = case.decode(case.proto_value)
         member = _member(case.enum_cls, decoded)
 
@@ -402,7 +392,7 @@ class TestUnknownServerValues:
         assert case.encode(decoded) == case.proto_value
 
         case.decode(case.proto_value)
-        assert enum_warnings == [
+        assert _unknown_value_messages(enum_warnings) == [
             f"{case.enum_cls.__name__} has no member for value {case.expected_value!r}. "
             "The Sift server may be newer than this client. "
             "Upgrade sift-stack-py to decode this value."
@@ -417,6 +407,59 @@ class _Shape(str, SiftEnum):
     SQUARE = "SQUARE"
 
 
+def test_warning_points_at_the_caller(enum_warnings: list[warnings.WarningMessage]):
+    # This test file is inside the SDK package, so run the lookup as code from outside it.
+    user_code = compile("TestStatus(value)", "<user code>", "exec")
+    exec(user_code, {"TestStatus": TestStatus, "value": _next_int(TestStatus)})
+    [warning] = [w for w in enum_warnings if w.category is SiftUnknownEnumValueWarning]
+    assert warning.filename == "<user code>"
+
+
+def test_warning_on_event_loop_thread_skips_asyncio_frames(
+    enum_warnings: list[warnings.WarningMessage],
+):
+    # The sync client decodes on an event loop thread, where no caller frame exists.
+    async def decode() -> None:
+        TestStatus(_next_int(TestStatus))
+
+    thread = threading.Thread(target=asyncio.run, args=(decode(),))
+    thread.start()
+    thread.join()
+    [warning] = [w for w in enum_warnings if w.category is SiftUnknownEnumValueWarning]
+    assert warning.filename == __file__
+
+
+def test_warning_as_error_raises_on_every_lookup():
+    _unknown_members.clear()
+    value = _next_int(TestStatus)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", SiftUnknownEnumValueWarning)
+        for _ in range(2):
+            with pytest.raises(SiftUnknownEnumValueWarning):
+                TestStatus(value)
+
+
+class _PackageEnum(SiftEnum):
+    @classmethod
+    def _sift_package(cls) -> str:
+        return "sift-stack-py-extended"
+
+
+class _ExtendedColor(_PackageEnum):
+    BLUE = 1
+
+
+def test_subclass_names_its_package_in_the_warning(
+    enum_warnings: list[warnings.WarningMessage],
+):
+    _ExtendedColor(5)
+    assert _unknown_value_messages(enum_warnings) == [
+        "_ExtendedColor has no member for value 5. The Sift server may be newer than "
+        "this client. Upgrade sift-stack-py-extended to decode this value."
+    ]
+
+
+@pytest.mark.filterwarnings("ignore::sift_client.errors.SiftUnknownEnumValueWarning")
 class TestSiftEnumBehavior:
     def test_known_value_returns_member(self):
         assert _Color(1) is _Color.RED
@@ -426,38 +469,52 @@ class TestSiftEnumBehavior:
         assert list(_Color) == [_Color.RED]
         assert 40 not in [member.value for member in _Color]
 
-    def test_str_mixin_unknown_value_is_a_str(self):
-        shape = _Shape("CIRCLE")
+    def test_str_mixin_unknown_proto_number_is_a_str(self):
+        shape = _Shape("7")
         assert isinstance(shape, str)
-        assert shape == "CIRCLE"
-        assert shape.value == "CIRCLE"
-        assert shape.name == "UNKNOWN_CIRCLE"
+        assert shape == "7"
+        assert shape.value == "7"
+        assert shape.name == "UNKNOWN_7"
+
+    @pytest.mark.parametrize("value", ["CIRCLE", "square", "07", " 7", "7.0", ""])
+    def test_str_mixin_rejects_strings_that_are_not_proto_numbers(self, value: str):
+        before = len(_unknown_members)
+        with pytest.raises(ValueError, match="is not a valid _Shape"):
+            _Shape(value)
+        assert len(_unknown_members) == before
+
+    def test_str_mixin_pydantic_field_rejects_a_misspelled_name(self):
+        class Model(BaseModel):
+            status: JobStatus
+
+        with pytest.raises(ValidationError):
+            Model(status="finished")  # type: ignore[arg-type]
+        assert Model(status="FINISHED").status is JobStatus.FINISHED  # type: ignore[arg-type]
+
+    def test_str_mixin_decode_stays_tolerant(self):
+        status = JobStatus.from_proto(99)
+        assert status.name == "UNKNOWN_99"
+        assert JobStatus("99") is status
 
     @pytest.mark.parametrize("value", [1.5, None, b"x", (1,)])
     def test_other_value_types_raise(self, value: object):
         with pytest.raises(ValueError, match="is not a valid _Color"):
             _Color(value)
 
+    def test_value_of_other_type_raises_and_is_not_cached(self):
+        before = len(_unknown_members)
+        with pytest.raises(ValueError, match="is not a valid _Color"):
+            _Color("RED")
+        assert len(_unknown_members) == before
+
     def test_str_mixin_rejects_int(self):
         with pytest.raises(ValueError, match="is not a valid _Shape"):
             _Shape(3)  # type: ignore[arg-type]
 
 
-def _sift_client_enums() -> list[type[Enum]]:
-    enums: dict[str, type[Enum]] = {}
-    for package in (sift_client.sift_types, sift_client.resources):
-        for module_info in pkgutil.walk_packages(package.__path__, f"{package.__name__}."):
-            module = importlib.import_module(module_info.name)
-            for obj in vars(module).values():
-                if (
-                    inspect.isclass(obj)
-                    and issubclass(obj, Enum)
-                    and obj.__module__ == module.__name__
-                    and obj is not SiftEnum
-                ):
-                    enums[f"{obj.__module__}.{obj.__qualname__}"] = obj
-    return list(enums.values())
-
-
 def _sift_enum_subclasses() -> list[type[SiftEnum]]:
-    return [cls for cls in _sift_client_enums() if issubclass(cls, SiftEnum)]
+    return [
+        cls
+        for cls in iter_sift_client_classes()
+        if issubclass(cls, SiftEnum) and cls is not SiftEnum
+    ]

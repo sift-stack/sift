@@ -458,7 +458,7 @@ class CsvImportConfig(ImportConfigBase):
         relative_start_time = None
         if proto.time_column.HasField("relative_start_time"):
             relative_start_time = to_timestamp_nanos(proto.time_column.relative_start_time)
-        time_format = TimeFormat(proto.time_column.format) if proto.time_column.format else None
+        time_format = TimeFormat._from_proto_or_none(proto.time_column.format)
         time_column = CsvTimeColumn(
             column=proto.time_column.column_number,
             format=time_format,
@@ -530,7 +530,7 @@ class ParquetTimeColumn(TimeColumnBase):
         if proto.HasField("relative_start_time"):
             relative_start_time = to_timestamp_nanos(proto.relative_start_time)
 
-        fmt = TimeFormat(proto.format) if proto.format else None
+        fmt = TimeFormat._from_proto_or_none(proto.format)
         return cls(
             path=proto.path or "",
             format=fmt,
@@ -1519,21 +1519,17 @@ class DataImportStatus(str, SiftEnum):
 
     @classmethod
     def from_proto(cls, proto_value: int) -> DataImportStatus:
-        """Create from proto enum value.
+        """Create from proto enum value."""
+        return cls._from_proto_value(_DATA_IMPORT_STATUS_FROM_PROTO, proto_value)
 
-        An unknown value maps to an `UNKNOWN_<value>` member whose value is the proto
-        number as a string.
-        """
-        mapping: dict[int, DataImportStatus] = {
-            DataImportStatusProto.DATA_IMPORT_STATUS_UNSPECIFIED: DataImportStatus.UNSPECIFIED,
-            DataImportStatusProto.DATA_IMPORT_STATUS_PENDING: DataImportStatus.PENDING,
-            DataImportStatusProto.DATA_IMPORT_STATUS_IN_PROGRESS: DataImportStatus.IN_PROGRESS,
-            DataImportStatusProto.DATA_IMPORT_STATUS_SUCCEEDED: DataImportStatus.SUCCEEDED,
-            DataImportStatusProto.DATA_IMPORT_STATUS_FAILED: DataImportStatus.FAILED,
-        }
-        if proto_value in mapping:
-            return mapping[proto_value]
-        return cls(str(proto_value))
+
+_DATA_IMPORT_STATUS_FROM_PROTO: dict[int, DataImportStatus] = {
+    DataImportStatusProto.DATA_IMPORT_STATUS_UNSPECIFIED: DataImportStatus.UNSPECIFIED,
+    DataImportStatusProto.DATA_IMPORT_STATUS_PENDING: DataImportStatus.PENDING,
+    DataImportStatusProto.DATA_IMPORT_STATUS_IN_PROGRESS: DataImportStatus.IN_PROGRESS,
+    DataImportStatusProto.DATA_IMPORT_STATUS_SUCCEEDED: DataImportStatus.SUCCEEDED,
+    DataImportStatusProto.DATA_IMPORT_STATUS_FAILED: DataImportStatus.FAILED,
+}
 
 
 class DataImport(BaseType[DataImportProto, "DataImport"]):

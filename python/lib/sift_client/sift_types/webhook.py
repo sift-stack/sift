@@ -93,7 +93,7 @@ class Webhook(BaseType[WebhookProto, "Webhook"]):
             name=proto.name,
             organization_id=proto.organization_id,
             target_url=proto.target_url,
-            event_type=(WebhookEventType(proto.event_type) if proto.event_type else None),
+            event_type=WebhookEventType._from_proto_or_none(proto.event_type),
             http_headers=[WebhookHttpHeader._from_proto(header) for header in proto.http_headers],
             created_date=proto.created_date.ToDatetime(tzinfo=timezone.utc),
             modified_date=proto.modified_date.ToDatetime(tzinfo=timezone.utc),

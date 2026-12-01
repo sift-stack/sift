@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
-from typing import TYPE_CHECKING, BinaryIO, ClassVar, TypeVar
+from typing import TYPE_CHECKING, BinaryIO, ClassVar
 
 from pydantic import BaseModel, model_validator
 from sift.artifacts.v1.artifacts_pb2 import (
@@ -91,16 +90,6 @@ class ArtifactEntityType(SiftEnum):
     ASSET = ArtifactEntityTypeProto.ARTIFACT_ENTITY_TYPE_ASSET  # 4
     ARTIFACT = ArtifactEntityTypeProto.ARTIFACT_ENTITY_TYPE_ARTIFACT  # 5
     TOOL_USE = ArtifactEntityTypeProto.ARTIFACT_ENTITY_TYPE_TOOL_USE  # 6
-
-
-EnumT = TypeVar("EnumT", bound=Enum)
-
-
-def _enum_or_none(enum_cls: type[EnumT], value: int) -> EnumT | None:
-    """Map a proto enum value to `enum_cls`, or None for the unspecified value 0."""
-    if not value:
-        return None
-    return enum_cls(value)
 
 
 class ArtifactLink(BaseModel):
@@ -227,8 +216,8 @@ class Artifact(BaseType[ArtifactDetailsProto, "Artifact"]):
             organization_id=artifact.organization_id,
             created_by_user_id=artifact.created_by_user_id,
             created_date=artifact.created_date.ToDatetime(tzinfo=timezone.utc),
-            artifact_type=_enum_or_none(ArtifactType, artifact.storage_class),
-            created_via=_enum_or_none(ArtifactCreatedVia, artifact.created_via),
+            artifact_type=ArtifactType._from_proto_or_none(artifact.storage_class),
+            created_via=ArtifactCreatedVia._from_proto_or_none(artifact.created_via),
             current_version_id=artifact.current_version_id,
             artifact_version=ArtifactVersion._from_proto(proto.artifact_version, sift_client),
             is_archived=artifact.HasField("archived_date"),

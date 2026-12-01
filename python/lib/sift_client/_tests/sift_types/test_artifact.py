@@ -118,6 +118,7 @@ class TestArtifact:
         assert artifact.archived_date is None
         assert artifact.is_archived is False
 
+    @pytest.mark.filterwarnings("ignore::sift_client.errors.SiftUnknownEnumValueWarning")
     def test_unmodeled_enum_values_keep_raw_value(self):
         artifact = Artifact._from_proto(
             _details_proto(
