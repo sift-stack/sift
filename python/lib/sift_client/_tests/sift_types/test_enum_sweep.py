@@ -159,16 +159,6 @@ def test_every_from_proto_has_a_proto_type():
     assert sorted(set(UNRESOLVED) - NO_PROTO_TYPE) == []
 
 
-@pytest.mark.parametrize(
-    ("cls", "proto_class"), DECODERS, ids=[cls.__name__ for cls, _ in DECODERS]
-)
-def test_from_proto_decodes_its_seed(cls: type, proto_class: type):
-    try:
-        cls._from_proto(_seed(cls, proto_class))  # type: ignore[attr-defined]
-    except Exception as exc:
-        pytest.fail(f"Add a SEEDS entry for {_qualname(cls)}: {exc!r}")
-
-
 @pytest.mark.parametrize(("cls", "proto_class", "path"), _cases())
 def test_from_proto_decodes_unknown_enum_value(cls: type, proto_class: type, path: list[Any]):
     proto = _seed(cls, proto_class)

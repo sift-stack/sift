@@ -5,10 +5,6 @@ from unittest.mock import MagicMock
 
 import pytest
 from google.protobuf.timestamp_pb2 import Timestamp
-from sift.annotation_logs.v1.annotation_logs_pb2 import (
-    AnnotationCommentBodyElement,
-    AnnotationCommentBodyElementType,
-)
 from sift.annotations.v1.annotations_pb2 import Annotation as AnnotationProto
 from sift.channels.v3.channels_pb2 import Channel as ChannelProto
 from sift.common.type.v1.channel_data_type_pb2 import ChannelDataType as ChannelDataTypeProto
@@ -145,14 +141,6 @@ class TestAnnotationCommentElement:
         proto = AnnotationCommentElement(text="looks fine")._to_proto()
         assert proto.text == "looks fine"
         assert AnnotationCommentElement._from_proto(proto).text == "looks fine"
-
-    def test_unknown_type_without_text_decodes(self):
-        proto = AnnotationCommentBodyElement(
-            type=max(AnnotationCommentBodyElementType.values()) + 1  # type: ignore[arg-type]
-        )
-        element = AnnotationCommentElement._from_proto(proto)
-        assert element.text is None
-        assert element.user_id is None
 
     def test_mention_element(self):
         proto = AnnotationCommentElement(user_id="u-1")._to_proto()

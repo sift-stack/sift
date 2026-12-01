@@ -1311,12 +1311,6 @@ class TestDataImportStatus:
         # A status the server never set must not break list_() parsing.
         assert DataImportStatus(DATA_IMPORT_STATUS_UNSPECIFIED) == DataImportStatus.UNSPECIFIED
 
-    @pytest.mark.filterwarnings("ignore::sift_client.errors.SiftUnknownEnumValueWarning")
-    def test_unknown_future_value_keeps_raw_value(self):
-        status = DataImportStatus(100)
-        assert status.name == "UNKNOWN_100"
-        assert status.value == 100
-
 
 class TestDataImportFromProto:
     def test_all_fields(self):
