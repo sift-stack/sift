@@ -29,7 +29,7 @@ from sift.webhooks.v1 import webhooks_pb2
 from sift_client._tests.util.sift_client_classes import iter_sift_client_classes
 from sift_client.errors import SiftUnknownEnumValueWarning
 from sift_client.sift_types import SiftEnum
-from sift_client.sift_types._base import _unknown_members
+from sift_client.sift_types._base import _distribution_name, _unknown_members
 from sift_client.sift_types.annotation import (
     Annotation,
     AnnotationLog,
@@ -439,6 +439,14 @@ def test_warning_as_error_raises_on_every_lookup():
                 TestStatus(value)
 
 
+def test_package_name_comes_from_the_installed_distribution():
+    assert TestStatus._sift_package() == "sift-stack-py"
+
+
+def test_package_name_falls_back_when_no_distribution_provides_the_module():
+    assert _distribution_name("no_such_package.module") is None
+
+
 class _PackageEnum(SiftEnum):
     @classmethod
     def _sift_package(cls) -> str:
@@ -457,6 +465,20 @@ def test_subclass_names_its_package_in_the_warning(
         "_ExtendedColor has no member for value 5. The Sift server may be newer than "
         "this client. Upgrade sift-stack-py-extended to decode this value."
     ]
+
+
+@pytest.mark.filterwarnings("ignore::sift_client.errors.SiftUnknownEnumValueWarning")
+class TestToFilterStr:
+    def test_uses_the_proto_value_name(self):
+        assert AnnotationState.FAILED.to_filter_str() == "ANNOTATION_STATE_FLAGGED"
+
+    def test_unknown_member_raises(self):
+        with pytest.raises(ValueError, match="no name defined for value"):
+            AnnotationState(_next_int(AnnotationState)).to_filter_str()
+
+    def test_enum_without_a_proto_enum_raises(self):
+        with pytest.raises(NotImplementedError, match="_Color has no proto enum"):
+            _Color.RED.to_filter_str()
 
 
 @pytest.mark.filterwarnings("ignore::sift_client.errors.SiftUnknownEnumValueWarning")

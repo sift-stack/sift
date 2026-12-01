@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, ClassVar, Literal, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 
 import pandas as pd  # noqa: TC002
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -71,9 +71,9 @@ class AnnotationType(SiftEnum):
     DATA_REVIEW = AnnotationTypeProto.ANNOTATION_TYPE_DATA_REVIEW  # 1
     PHASE = AnnotationTypeProto.ANNOTATION_TYPE_PHASE  # 2
 
-    def to_filter_str(self) -> str:
-        """Convert to the string used in CEL filters."""
-        return f"ANNOTATION_TYPE_{self.name}"
+    @classmethod
+    def _proto_enum(cls) -> Any:
+        return AnnotationTypeProto
 
 
 class AnnotationState(SiftEnum):
@@ -87,10 +87,9 @@ class AnnotationState(SiftEnum):
     FAILED = AnnotationStateProto.ANNOTATION_STATE_FLAGGED  # 2
     ACCEPTED = AnnotationStateProto.ANNOTATION_STATE_RESOLVED  # 3
 
-    def to_filter_str(self) -> str:
-        """Convert to the string used in CEL filters, which uses the proto spelling."""
-        proto_name = {"FAILED": "FLAGGED", "ACCEPTED": "RESOLVED"}.get(self.name, self.name)
-        return f"ANNOTATION_STATE_{proto_name}"
+    @classmethod
+    def _proto_enum(cls) -> Any:
+        return AnnotationStateProto
 
 
 def _linked_channel_to_proto(channel: Channel | CalculatedChannel) -> AnnotationLinkedChannelProto:

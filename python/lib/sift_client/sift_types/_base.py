@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import difflib
+import functools
+import re
 import threading
 import warnings
 from abc import ABC, abstractmethod
@@ -326,6 +328,23 @@ class ModelUpdate(ModelCreateUpdateBase, Generic[ProtoT], ABC):
         raise NotImplementedError("Subclasses must implement this")
 
 
+@functools.lru_cache(maxsize=None)
+def _distribution_name(module: str) -> str | None:
+    """Return the installed distribution that provides `module`, such as "sift-stack-py".
+
+    None on Python 3.8 and 3.9, which lack `packages_distributions`, or when no
+    installed distribution provides the module.
+    """
+    try:
+        from importlib.metadata import packages_distributions  # type: ignore[attr-defined]
+    except ImportError:
+        return None
+    names = packages_distributions().get(module.partition(".")[0])
+    if not names:
+        return None
+    return re.sub(r"[-_.]+", "-", names[0]).lower()
+
+
 def _is_proto_number(value: str) -> bool:
     """Return True if `value` is an integer in canonical string form, such as "7"."""
     try:
@@ -354,10 +373,28 @@ class SiftEnum(Enum):
     def _sift_package(cls) -> str:
         """Return the package that the unknown-value warning tells the user to upgrade.
 
-        A package that subclasses `SiftEnum` for its own enums overrides this to name
-        itself. It is a method because a plain attribute in an enum body becomes a member.
+        This is the installed distribution that provides the subclass's module. Where
+        that lookup finds nothing, as on Python 3.8 and 3.9, it is "sift-stack-py", so a
+        subclass in another package should override this to name its package.
         """
-        return "sift-stack-py"
+        return _distribution_name(cls.__module__) or "sift-stack-py"
+
+    @classmethod
+    def _proto_enum(cls) -> Any:
+        """Return the generated proto enum that this enum mirrors, if `to_filter_str` uses it."""
+        return None
+
+    def to_filter_str(self) -> str:
+        """Return the proto value name used in CEL filters, such as `ANNOTATION_STATE_FLAGGED`.
+
+        Raises:
+            ValueError: If this is an `UNKNOWN_<value>` member.
+            NotImplementedError: If the enum does not name its proto enum.
+        """
+        proto_enum = type(self)._proto_enum()
+        if proto_enum is None:
+            raise NotImplementedError(f"{type(self).__name__} has no proto enum for filters.")
+        return proto_enum.Name(self.value)
 
     @classmethod
     def _missing_(cls, value: object) -> Any:
