@@ -445,7 +445,7 @@ class TestToFilterStr:
         assert AnnotationState.FAILED.to_filter_str() == "ANNOTATION_STATE_FLAGGED"
 
     def test_unknown_member_raises(self):
-        with pytest.raises(ValueError, match="no name defined for value"):
+        with pytest.raises(ValueError, match="AnnotationState has no name for value"):
             AnnotationState(_next_int(AnnotationState)).to_filter_str()
 
     def test_enum_without_a_proto_enum_raises(self):

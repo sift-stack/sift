@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel, field_validator, model_validator
 from sift.webhooks.v1.webhooks_pb2 import CreateWebhookRequest as CreateWebhookRequestProto
@@ -19,6 +19,8 @@ from sift_client.sift_types._base import (
 )
 
 if TYPE_CHECKING:
+    from google.protobuf.descriptor import EnumDescriptor
+
     from sift_client.client import SiftClient
     from sift_client.sift_types.user import User
 
@@ -29,8 +31,8 @@ class WebhookEventType(SiftEnum):
     RULE_VIOLATION = WebhookEventTypeProto.WEBHOOK_EVENT_TYPE_RULE_VIOLATION  # 1
 
     @classmethod
-    def _proto_enum(cls) -> Any:
-        return WebhookEventTypeProto
+    def _proto_enum(cls) -> EnumDescriptor:
+        return WebhookEventTypeProto.DESCRIPTOR
 
 
 class WebhookHttpHeader(BaseModel):

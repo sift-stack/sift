@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
+from typing import TYPE_CHECKING, ClassVar, Literal, cast
 
 import pandas as pd  # noqa: TC002
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -61,6 +61,8 @@ from sift_client.sift_types.user import User
 from sift_client.util.metadata import metadata_dict_to_proto, metadata_proto_to_dict
 
 if TYPE_CHECKING:
+    from google.protobuf.descriptor import EnumDescriptor
+
     from sift_client.client import SiftClient
 
 
@@ -72,8 +74,8 @@ class AnnotationType(SiftEnum):
     PHASE = AnnotationTypeProto.ANNOTATION_TYPE_PHASE  # 2
 
     @classmethod
-    def _proto_enum(cls) -> Any:
-        return AnnotationTypeProto
+    def _proto_enum(cls) -> EnumDescriptor:
+        return AnnotationTypeProto.DESCRIPTOR
 
 
 class AnnotationState(SiftEnum):
@@ -88,8 +90,8 @@ class AnnotationState(SiftEnum):
     ACCEPTED = AnnotationStateProto.ANNOTATION_STATE_RESOLVED  # 3
 
     @classmethod
-    def _proto_enum(cls) -> Any:
-        return AnnotationStateProto
+    def _proto_enum(cls) -> EnumDescriptor:
+        return AnnotationStateProto.DESCRIPTOR
 
 
 def _linked_channel_to_proto(channel: Channel | CalculatedChannel) -> AnnotationLinkedChannelProto:

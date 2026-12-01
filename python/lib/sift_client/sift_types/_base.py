@@ -24,6 +24,8 @@ from sift_client._internal.util.util import caller_stacklevel
 from sift_client.errors import SiftIgnoredInputWarning, SiftUnknownEnumValueWarning
 
 if TYPE_CHECKING:
+    from google.protobuf.descriptor import EnumDescriptor
+
     from sift_client.client import SiftClient
 
 
@@ -351,8 +353,8 @@ class SiftEnum(Enum):
     """
 
     @classmethod
-    def _proto_enum(cls) -> Any:
-        """Return the generated proto enum that this enum mirrors, if `to_filter_str` uses it."""
+    def _proto_enum(cls) -> EnumDescriptor | None:
+        """Return the descriptor of the proto enum this enum mirrors, for `to_filter_str`."""
         return None
 
     def to_filter_str(self) -> str:
@@ -362,10 +364,13 @@ class SiftEnum(Enum):
             ValueError: If this is an `UNKNOWN_<value>` member.
             NotImplementedError: If the enum does not name its proto enum.
         """
-        proto_enum = type(self)._proto_enum()
-        if proto_enum is None:
+        descriptor = type(self)._proto_enum()
+        if descriptor is None:
             raise NotImplementedError(f"{type(self).__name__} has no proto enum for filters.")
-        return proto_enum.Name(self.value)
+        proto_value = descriptor.values_by_number.get(self.value)
+        if proto_value is None:
+            raise ValueError(f"{descriptor.name} has no name for value {self.value!r}.")
+        return proto_value.name
 
     @classmethod
     def _missing_(cls, value: object) -> Any:
