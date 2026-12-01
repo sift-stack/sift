@@ -343,6 +343,12 @@ class SiftEnum(Enum):
         ```
     """
 
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        super().__init_subclass__(**kwargs)
+        own_bases = cls.__mro__[: cls.__mro__.index(SiftEnum)]
+        if not any("_proto_enum" in vars(base) for base in own_bases):
+            raise TypeError(f"{cls.__name__} must implement _proto_enum.")
+
     @classmethod
     def _proto_enum(cls) -> EnumDescriptor:
         """Return the descriptor of the proto enum this enum mirrors. Every subclass implements it."""

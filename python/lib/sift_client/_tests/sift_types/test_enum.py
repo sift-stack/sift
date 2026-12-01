@@ -6,7 +6,7 @@ import asyncio
 import threading
 import warnings
 from dataclasses import dataclass
-from typing import Any, Callable, Iterator
+from typing import TYPE_CHECKING, Any, Callable, Iterator
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -87,6 +87,9 @@ from sift_client.sift_types.test_report import (
 )
 from sift_client.sift_types.user_defined_function import FunctionDataType, FunctionInput
 from sift_client.sift_types.webhook import Webhook, WebhookEventType
+
+if TYPE_CHECKING:
+    from google.protobuf.descriptor import EnumDescriptor
 
 
 def _next_int(enum_cls: type[SiftEnum]) -> int:
@@ -395,6 +398,10 @@ class TestUnknownServerValues:
 class _Color(SiftEnum):
     RED = 1
 
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return test_reports_pb2.TestStatus.DESCRIPTOR
+
 
 def test_warning_points_at_the_caller(enum_warnings: list[warnings.WarningMessage]):
     # This test file is inside the SDK package, so run the lookup as code from outside it.
@@ -437,9 +444,22 @@ class TestToFilterStr:
         with pytest.raises(ValueError, match="AnnotationState has no name for value"):
             AnnotationState(_next_int(AnnotationState)).to_filter_str()
 
-    def test_enum_without_a_proto_enum_raises(self):
-        with pytest.raises(NotImplementedError, match="_Color must implement _proto_enum"):
-            _Color.RED.to_filter_str()
+    def test_subclass_without_a_proto_enum_fails_at_definition(self):
+        with pytest.raises(TypeError, match="_NoProto must implement _proto_enum"):
+
+            class _NoProto(SiftEnum):
+                RED = 1
+
+    def test_proto_enum_can_come_from_an_intermediate_base(self):
+        class _Base(SiftEnum):
+            @classmethod
+            def _proto_enum(cls) -> EnumDescriptor:
+                return test_reports_pb2.TestStatus.DESCRIPTOR
+
+        class _Status(_Base):
+            PASSED = 2
+
+        assert _Status.PASSED.to_filter_str() == "TEST_STATUS_PASSED"
 
 
 @pytest.mark.filterwarnings("ignore::sift_client.errors.SiftUnknownEnumValueWarning")
