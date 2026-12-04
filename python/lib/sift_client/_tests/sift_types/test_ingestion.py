@@ -3,12 +3,14 @@
 from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
+import pandas as pd
 import pytest
 
 from sift_client.sift_types.channel import ChannelBitFieldElement, ChannelDataType
 from sift_client.sift_types.ingestion import (
     ChannelConfig,
     ChannelValue,
+    Flow,
     FlowConfig,
     IngestionConfig,
     _to_rust_type,
@@ -191,6 +193,31 @@ class TestFlowConfig:
         assert len(flow.channel_values) == 2
         assert flow.channel_values[0].name == "channel1"
         assert flow.channel_values[1].name == "channel3"
+
+
+class TestFlow:
+    """Unit tests for Flow conversion to the Rust bindings."""
+
+    @pytest.mark.parametrize(
+        ("timestamp", "expected"),
+        [
+            (pd.Timestamp("2026-06-01T12:00:00.123456789Z"), (1780315200, 123456789)),
+            (datetime(2026, 6, 1, 12, 0, 0, 123457, tzinfo=timezone.utc), (1780315200, 123457000)),
+            (datetime(1969, 12, 31, 23, 59, 59, 500000, tzinfo=timezone.utc), (-1, 500000000)),
+        ],
+    )
+    def test_to_rust_form_sends_exact_timestamp(self, monkeypatch, timestamp, expected):
+        """Test the flow timestamp reaches the bindings without float error."""
+        import sift_stream_bindings
+
+        from_timestamp = MagicMock(side_effect=sift_stream_bindings.TimeValuePy.from_timestamp)
+        monkeypatch.setattr(
+            sift_stream_bindings, "TimeValuePy", MagicMock(from_timestamp=from_timestamp)
+        )
+
+        Flow(flow="f", timestamp=timestamp, channel_values=[])._to_rust_form()
+
+        from_timestamp.assert_called_once_with(*expected)
 
 
 class TestIngestionConfig:
