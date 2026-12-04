@@ -14,6 +14,7 @@ from collections import namedtuple
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Iterable, cast
 
+import pandas as pd
 from sift.ingestion_configs.v2.ingestion_configs_pb2 import (
     ListIngestionConfigFlowsRequest,
     ListIngestionConfigFlowsResponse,
@@ -65,20 +66,20 @@ if TYPE_CHECKING:
 
 
 def _to_rust_py_timestamp(time: datetime) -> TimeValuePy:
-    """Convert a Python datetime to a Rust TimeValuePy.
+    """Convert a datetime to a Rust TimeValuePy with integer math.
 
-    Args:
-        time: The datetime to convert
-
-    Returns:
-        A TimeValuePy representation
+    A ``pd.Timestamp`` keeps its nanoseconds. A ``datetime`` is exact to the microsecond.
     """
     # Importing here to allow sift_stream_bindings to be an optional dependancy for non-ingestion users
     from sift_stream_bindings import TimeValuePy
 
-    ts = time.timestamp()
-    secs = int(ts)
-    nsecs = int((ts - secs) * 1_000_000_000)
+    if isinstance(time, pd.Timestamp) and time.nanosecond:
+        # Nonzero nanoseconds imply ns units, so ``value`` can't overflow.
+        secs, nsecs = divmod(time.value, 1_000_000_000)
+    else:
+        # A float holds whole seconds exactly, but not the fraction.
+        secs = int(time.replace(microsecond=0).timestamp())
+        nsecs = time.microsecond * 1000
     return TimeValuePy.from_timestamp(secs, nsecs)
 
 
