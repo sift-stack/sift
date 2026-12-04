@@ -1,7 +1,8 @@
-use crate::grpc::GrpcChannel;
+use crate::grpc::GrpcChannelProvider;
 use crate::policy::{RetryPolicy, with_retry};
 use crate::service::common;
 use anyhow::{Context, Result};
+use rmcp::{RoleServer, service::RequestContext};
 use sift_rs::{
     common::r#type::v1::User,
     me::v2::{GetMeRequest, GetMeResponse, me_service_client::MeServiceClient},
@@ -10,6 +11,7 @@ use sift_rs::{
         user_service_client::UserServiceClient,
     },
 };
+use std::sync::Arc;
 
 #[cfg(test)]
 mod test;
@@ -19,13 +21,16 @@ mod test;
 /// them.
 #[derive(Clone)]
 pub struct UserService {
-    channel: GrpcChannel,
+    channel_provider: Arc<dyn GrpcChannelProvider>,
     policy: RetryPolicy,
 }
 
 impl UserService {
-    pub fn new(channel: GrpcChannel, policy: RetryPolicy) -> Self {
-        Self { channel, policy }
+    pub fn new(channel_provider: Arc<dyn GrpcChannelProvider>, policy: RetryPolicy) -> Self {
+        Self {
+            channel_provider,
+            policy,
+        }
     }
 
     /// `include_inactive` is false unless the caller sets it, which lists only
@@ -37,6 +42,7 @@ impl UserService {
     /// and `endsWith` alongside `==`.
     pub async fn list_users(
         &self,
+        context: &RequestContext<RoleServer>,
         filter: String,
         order_by: Option<String>,
         limit: Option<u32>,
@@ -50,13 +56,13 @@ impl UserService {
         let order_by = order_by.unwrap_or_default();
 
         loop {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let filter = filter.clone();
             let order_by = order_by.clone();
             let token = page_token.clone();
 
             let (users, next_page_token) = with_retry(&self.policy, move || {
-                let channel = channel.clone();
+                let channel = channel_provider.get(context);
                 let filter = filter.clone();
                 let order_by = order_by.clone();
                 let token = token.clone();
@@ -124,11 +130,11 @@ impl UserService {
     /// Returned as a [`User`] so `list_users` emits one row shape either way.
     /// The caller's email maps onto `user_name`, the sign-in identifier used
     /// when listing; fields no tool acts on are dropped.
-    pub async fn get_me(&self) -> Result<User> {
-        let channel = self.channel.clone();
+    pub async fn get_me(&self, context: &RequestContext<RoleServer>) -> Result<User> {
+        let channel_provider = Arc::clone(&self.channel_provider);
 
         let resp = with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             async move {
                 let mut client = MeServiceClient::new(channel);
                 client

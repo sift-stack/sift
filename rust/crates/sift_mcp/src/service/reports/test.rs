@@ -33,7 +33,10 @@ async fn service_with_mock(mock: MockReportServiceImpl) -> (ReportService, JoinH
     });
 
     (
-        ReportService::new(channel, crate::policy::RetryPolicy::default()),
+        ReportService::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
+            crate::policy::RetryPolicy::default(),
+        ),
         handle,
     )
 }
@@ -55,7 +58,10 @@ async fn service_with_dual_mocks(
     });
 
     (
-        ReportService::new(channel, crate::policy::RetryPolicy::default()),
+        ReportService::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
+            crate::policy::RetryPolicy::default(),
+        ),
         handle,
     )
 }
@@ -79,7 +85,13 @@ async fn list_reports_returns_single_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let reports = service
-        .list_reports("name == \"nightly\"".to_string(), None, None, None)
+        .list_reports(
+            &crate::test_util::request_context(),
+            "name == \"nightly\"".to_string(),
+            None,
+            None,
+            None,
+        )
         .await
         .expect("list_reports failed");
 
@@ -105,7 +117,13 @@ async fn list_reports_forwards_organization_id() {
     let (service, _h) = service_with_mock(mock).await;
 
     let reports = service
-        .list_reports(String::new(), None, None, Some("org-123".to_string()))
+        .list_reports(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+            Some("org-123".to_string()),
+        )
         .await
         .expect("list_reports failed");
 
@@ -144,7 +162,13 @@ async fn list_reports_paginates_until_token_empty() {
     let (service, _h) = service_with_mock(mock).await;
 
     let reports = service
-        .list_reports(String::new(), None, None, None)
+        .list_reports(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+            None,
+        )
         .await
         .expect("list_reports failed");
 
@@ -176,7 +200,13 @@ async fn list_reports_respects_limit() {
     let (service, _h) = service_with_mock(mock).await;
 
     let reports = service
-        .list_reports(String::new(), None, Some(2), None)
+        .list_reports(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(2),
+            None,
+        )
         .await
         .expect("list_reports failed");
 
@@ -227,7 +257,13 @@ async fn list_reports_truncates_to_limit_across_pages() {
     let (service, _h) = service_with_mock(mock).await;
 
     let reports = service
-        .list_reports(String::new(), None, Some(3), None)
+        .list_reports(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(3),
+            None,
+        )
         .await
         .expect("list_reports failed");
 
@@ -248,7 +284,13 @@ async fn list_reports_breaks_on_empty_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let reports = service
-        .list_reports(String::new(), None, None, None)
+        .list_reports(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+            None,
+        )
         .await
         .expect("list_reports failed");
 
@@ -264,7 +306,13 @@ async fn list_reports_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .list_reports(String::new(), None, None, None)
+        .list_reports(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+            None,
+        )
         .await
         .expect_err("expected error");
 
@@ -289,7 +337,13 @@ async fn list_report_rule_summaries_returns_single_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let summaries = service
-        .list_report_rule_summaries("rep1".to_string(), String::new(), None, None)
+        .list_report_rule_summaries(
+            &crate::test_util::request_context(),
+            "rep1".to_string(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_report_rule_summaries failed");
 
@@ -329,7 +383,13 @@ async fn list_report_rule_summaries_paginates_until_token_empty() {
     let (service, _h) = service_with_mock(mock).await;
 
     let summaries = service
-        .list_report_rule_summaries("rep1".to_string(), String::new(), None, None)
+        .list_report_rule_summaries(
+            &crate::test_util::request_context(),
+            "rep1".to_string(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_report_rule_summaries failed");
 
@@ -356,7 +416,13 @@ async fn list_report_rule_summaries_respects_limit() {
     let (service, _h) = service_with_mock(mock).await;
 
     let summaries = service
-        .list_report_rule_summaries("rep1".to_string(), String::new(), None, Some(1))
+        .list_report_rule_summaries(
+            &crate::test_util::request_context(),
+            "rep1".to_string(),
+            String::new(),
+            None,
+            Some(1),
+        )
         .await
         .expect("list_report_rule_summaries failed");
 
@@ -372,7 +438,13 @@ async fn list_report_rule_summaries_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .list_report_rule_summaries("rep1".to_string(), String::new(), None, None)
+        .list_report_rule_summaries(
+            &crate::test_util::request_context(),
+            "rep1".to_string(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect_err("expected error");
 
@@ -433,6 +505,7 @@ async fn create_report_from_rule_ids() {
 
     let output = service
         .create_report(
+            &crate::test_util::request_context(),
             None,
             "run-1".to_string(),
             "nightly report".to_string(),
@@ -488,6 +561,7 @@ async fn create_report_from_rule_client_keys() {
 
     service
         .create_report(
+            &crate::test_util::request_context(),
             None,
             "run-1".to_string(),
             "x".to_string(),
@@ -535,6 +609,7 @@ async fn create_report_from_rule_version_ids() {
 
     service
         .create_report(
+            &crate::test_util::request_context(),
             None,
             "run-1".to_string(),
             "x".to_string(),
@@ -586,6 +661,7 @@ async fn create_report_from_template() {
 
     let output = service
         .create_report(
+            &crate::test_util::request_context(),
             None,
             "run-1".to_string(),
             "from template".to_string(),
@@ -644,6 +720,7 @@ async fn create_report_applies_description() {
 
     let output = service
         .create_report(
+            &crate::test_util::request_context(),
             None,
             "run-1".to_string(),
             "x".to_string(),
@@ -687,6 +764,7 @@ async fn create_report_skips_metadata_write_when_none_provided() {
 
     service
         .create_report(
+            &crate::test_util::request_context(),
             None,
             "run-1".to_string(),
             "x".to_string(),
@@ -715,6 +793,7 @@ async fn create_report_errors_when_no_report_id_returned() {
 
     let err = service
         .create_report(
+            &crate::test_util::request_context(),
             None,
             "run-1".to_string(),
             "x".to_string(),
@@ -741,6 +820,7 @@ async fn create_report_propagates_grpc_error() {
 
     let err = service
         .create_report(
+            &crate::test_util::request_context(),
             None,
             "run-1".to_string(),
             "x".to_string(),
@@ -781,7 +861,11 @@ async fn update_report_sets_metadata_mask_and_refetches() {
     let (service, _h) = service_with_mock(mock).await;
 
     let report = service
-        .update_report("rep1".to_string(), vec![])
+        .update_report(
+            &crate::test_util::request_context(),
+            "rep1".to_string(),
+            vec![],
+        )
         .await
         .expect("update_report failed");
 
@@ -797,7 +881,11 @@ async fn update_report_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .update_report("rep1".to_string(), vec![])
+        .update_report(
+            &crate::test_util::request_context(),
+            "rep1".to_string(),
+            vec![],
+        )
         .await
         .expect_err("expected error");
 

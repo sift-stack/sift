@@ -81,7 +81,10 @@ async fn service_with_mocks(
     });
 
     (
-        ArtifactService::new(channel, RetryPolicy::default()),
+        ArtifactService::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
+            RetryPolicy::default(),
+        ),
         handle,
     )
 }
@@ -106,6 +109,7 @@ async fn list_artifacts_returns_single_page() {
     let (service, _h) = service_with_mock(mock).await;
     let page = service
         .list_artifacts(
+            &crate::test_util::request_context(),
             Some("conv-1".into()),
             "storage_class == \"BLOB\"".into(),
             Some("created_date desc".into()),
@@ -140,7 +144,13 @@ async fn list_artifacts_paginates_until_token_empty() {
 
     let (service, _h) = service_with_mock(mock).await;
     let page = service
-        .list_artifacts(None, String::new(), None, Some(200))
+        .list_artifacts(
+            &crate::test_util::request_context(),
+            None,
+            String::new(),
+            None,
+            Some(200),
+        )
         .await
         .expect("list");
     assert_eq!(
@@ -169,7 +179,13 @@ async fn list_artifacts_limit_truncates() {
 
     let (service, _h) = service_with_mock(mock).await;
     let page = service
-        .list_artifacts(None, String::new(), None, Some(2))
+        .list_artifacts(
+            &crate::test_util::request_context(),
+            None,
+            String::new(),
+            None,
+            Some(2),
+        )
         .await
         .expect("list");
     assert_eq!(page.items.len(), 2);
@@ -184,7 +200,13 @@ async fn list_artifacts_propagates_not_found() {
 
     let (service, _h) = service_with_mock(mock).await;
     let err = service
-        .list_artifacts(Some("missing".into()), String::new(), None, None)
+        .list_artifacts(
+            &crate::test_util::request_context(),
+            Some("missing".into()),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect_err("expected error");
     let status = err.downcast_ref::<tonic::Status>().expect("status");
@@ -207,7 +229,7 @@ async fn download_artifact_returns_latest() {
 
     let (service, _h) = service_with_mock(mock).await;
     let artifact = service
-        .download_artifact("art-1".into(), None)
+        .download_artifact(&crate::test_util::request_context(), "art-1".into(), None)
         .await
         .expect("get");
     assert_eq!(artifact.artifact_id(), "art-1");
@@ -248,7 +270,7 @@ async fn download_artifact_attaches_download_url_when_bytes_uploaded() {
 
     let (service, _h) = service_with_mocks(get_returns_uploaded(), remote_files).await;
     let artifact = service
-        .download_artifact("art-1".into(), None)
+        .download_artifact(&crate::test_util::request_context(), "art-1".into(), None)
         .await
         .expect("get");
     assert_eq!(artifact.version().remote_file_id.as_deref(), Some("rf-1"));
@@ -267,7 +289,7 @@ async fn download_artifact_propagates_download_url_error() {
 
     let (service, _h) = service_with_mocks(get_returns_uploaded(), remote_files).await;
     let err = service
-        .download_artifact("art-1".into(), None)
+        .download_artifact(&crate::test_util::request_context(), "art-1".into(), None)
         .await
         .expect_err("download url failure must not be swallowed");
     let status = err.downcast_ref::<tonic::Status>().expect("status");
@@ -287,7 +309,7 @@ async fn download_artifact_rejects_empty_download_url() {
 
     let (service, _h) = service_with_mocks(get_returns_uploaded(), remote_files).await;
     let err = service
-        .download_artifact("art-1".into(), None)
+        .download_artifact(&crate::test_util::request_context(), "art-1".into(), None)
         .await
         .expect_err("empty url is an error");
     assert!(err.to_string().contains("download url response was empty"));
@@ -327,7 +349,11 @@ async fn list_artifact_versions_paginates_until_token_empty() {
 
     let (service, _h) = service_with_mock(mock).await;
     let page = service
-        .list_artifact_versions("art-1".into(), Some(200))
+        .list_artifact_versions(
+            &crate::test_util::request_context(),
+            "art-1".into(),
+            Some(200),
+        )
         .await
         .expect("list versions");
     assert_eq!(
@@ -362,7 +388,11 @@ async fn list_artifact_versions_limit_truncates() {
 
     let (service, _h) = service_with_mock(mock).await;
     let page = service
-        .list_artifact_versions("art-1".into(), Some(2))
+        .list_artifact_versions(
+            &crate::test_util::request_context(),
+            "art-1".into(),
+            Some(2),
+        )
         .await
         .expect("list versions");
     assert_eq!(page.items.len(), 2);
@@ -377,7 +407,7 @@ async fn list_artifact_versions_propagates_not_found() {
 
     let (service, _h) = service_with_mock(mock).await;
     let err = service
-        .list_artifact_versions("missing".into(), None)
+        .list_artifact_versions(&crate::test_util::request_context(), "missing".into(), None)
         .await
         .expect_err("expected error");
     let status = err.downcast_ref::<tonic::Status>().expect("status");
@@ -393,7 +423,7 @@ async fn archive_artifact_forwards_artifact_id() {
 
     let (service, _h) = service_with_mock(mock).await;
     service
-        .archive_artifact("art-1".into())
+        .archive_artifact(&crate::test_util::request_context(), "art-1".into())
         .await
         .expect("archive");
 }
@@ -407,7 +437,7 @@ async fn unarchive_artifact_forwards_artifact_id() {
 
     let (service, _h) = service_with_mock(mock).await;
     service
-        .unarchive_artifact("art-1".into())
+        .unarchive_artifact(&crate::test_util::request_context(), "art-1".into())
         .await
         .expect("unarchive");
 }
@@ -435,6 +465,7 @@ async fn writes_are_not_retried_on_unavailable() {
     let (service, _h) = service_with_mock(mock).await;
     service
         .create_artifact(
+            &crate::test_util::request_context(),
             CreateArtifactInput {
                 title: None,
                 summary: None,
@@ -450,6 +481,7 @@ async fn writes_are_not_retried_on_unavailable() {
         .expect_err("create surfaces the failure");
     service
         .update_artifact(
+            &crate::test_util::request_context(),
             UpdateArtifactInput {
                 artifact_id: "art-1".into(),
                 version: ArtifactVersion::default(),
@@ -486,6 +518,7 @@ async fn update_artifact_forwards_the_mask_and_version() {
     let (service, _h) = service_with_mock(mock).await;
     let artifact = service
         .update_artifact(
+            &crate::test_util::request_context(),
             UpdateArtifactInput {
                 artifact_id: "art-1".into(),
                 version: ArtifactVersion {
@@ -525,6 +558,7 @@ async fn update_artifact_without_a_file_links_the_kept_bytes() {
     let (service, _h) = service_with_mocks(mock, remote_files).await;
     let artifact = service
         .update_artifact(
+            &crate::test_util::request_context(),
             UpdateArtifactInput {
                 artifact_id: "art-1".into(),
                 version: ArtifactVersion {
@@ -566,6 +600,7 @@ async fn create_artifact_returns_created_row() {
     let (service, _h) = service_with_mock(mock).await;
     let artifact = service
         .create_artifact(
+            &crate::test_util::request_context(),
             CreateArtifactInput {
                 title: Some("report".into()),
                 summary: Some("summary".into()),

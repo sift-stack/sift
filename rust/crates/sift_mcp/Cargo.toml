@@ -1,18 +1,18 @@
 [package]
 name = "sift_mcp"
-authors = ["Sift Software Engineers <engineering@siftstack.com>"]
+authors.workspace = true
 version = "0.14.1"
 publish = false
-edition = "2024"
-categories = ["aerospace", "science::robotics"]
-homepage = "https://github.com/sift-stack/sift"
-repository = "https://github.com/sift-stack/sift"
-keywords = ["sift", "siftstack", "sift-stack", "sift_rs", "telemetry"]
-readme = "../../../README.md"
-license = "MIT"
+edition.workspace = true
+categories.workspace = true
+homepage.workspace = true
+repository.workspace = true
+keywords.workspace = true
+readme.workspace = true
+license.workspace = true
 
 [dependencies]
-rmcp = { version = "3.2.0", features = ["transport-io"] }
+rmcp = { version = "3.12.0", features = ["transport-io", "transport-streamable-http-server"] }
 serde = "^1.0"
 serde_json = "^1.0"
 tokio = "1"
@@ -29,9 +29,11 @@ rand = "0.10"
 arrow = "58.3.0"
 parquet = "58.3.0"
 polars = { version = "0.53.0", features = ["lazy", "parquet", "sql"] }
+tracing = "0.1"
+http = "1"
 tokio-stream = "0.1"
 reqwest = { version = "0.13", features = ["json", "multipart", "stream"] }
-sift_rs = { version = "0.14.1", path = "../sift_rs" }
+sift_rs.workspace = true
 mime_guess = "2"
 # `unicode-normalization` enables only `alloc`, which does not compile in
 # tinyvec 1.13.0. Workspace crates run with the standard library available.

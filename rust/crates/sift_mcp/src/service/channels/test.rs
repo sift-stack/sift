@@ -21,7 +21,10 @@ async fn service_with_mock(mock: MockChannelServiceImpl) -> (ChannelService, Joi
     });
 
     (
-        ChannelService::new(channel, crate::policy::RetryPolicy::default()),
+        ChannelService::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
+            crate::policy::RetryPolicy::default(),
+        ),
         handle,
     )
 }
@@ -52,7 +55,12 @@ async fn list_channels_returns_single_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let channels = service
-        .list_channels("name == \"throttle\"".to_string(), None, None)
+        .list_channels(
+            &crate::test_util::request_context(),
+            "name == \"throttle\"".to_string(),
+            None,
+            None,
+        )
         .await
         .expect("list_channels failed")
         .items;
@@ -101,7 +109,12 @@ async fn list_channels_paginates_until_token_empty() {
     let (service, _h) = service_with_mock(mock).await;
 
     let channels = service
-        .list_channels(String::new(), None, None)
+        .list_channels(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_channels failed")
         .items;
@@ -134,7 +147,12 @@ async fn list_channels_respects_limit() {
     let (service, _h) = service_with_mock(mock).await;
 
     let channels = service
-        .list_channels(String::new(), None, Some(2))
+        .list_channels(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(2),
+        )
         .await
         .expect("list_channels failed")
         .items;
@@ -186,7 +204,12 @@ async fn list_channels_truncates_to_limit_across_pages() {
     let (service, _h) = service_with_mock(mock).await;
 
     let channels = service
-        .list_channels(String::new(), None, Some(3))
+        .list_channels(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(3),
+        )
         .await
         .expect("list_channels failed")
         .items;
@@ -208,7 +231,12 @@ async fn list_channels_breaks_on_empty_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let channels = service
-        .list_channels(String::new(), None, None)
+        .list_channels(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_channels failed")
         .items;
@@ -225,7 +253,12 @@ async fn list_channels_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .list_channels("nope".to_string(), None, None)
+        .list_channels(
+            &crate::test_util::request_context(),
+            "nope".to_string(),
+            None,
+            None,
+        )
         .await
         .expect_err("expected error");
 

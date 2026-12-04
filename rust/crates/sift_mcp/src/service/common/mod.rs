@@ -17,6 +17,9 @@ pub const TS_COLUMN_NAME: &str = "timestamp_unix_nanos";
 
 const NANOS_PER_SEC: i64 = 1_000_000_000;
 
+/// Maximum channel names spelled out in a message before the tail is summarized.
+const MAX_NAMED_CHANNELS: usize = 20;
+
 /// A page of list results, plus whether the service stopped short of the full
 /// match set.
 ///
@@ -31,47 +34,6 @@ pub struct Page<T> {
     pub has_more: bool,
 }
 
-/// Maximum channel names spelled out in a message before the tail is summarized.
-const MAX_NAMED_CHANNELS: usize = 20;
-
-/// Formats channel names for an error or a warning. A selection can hold up to
-/// [`PAGE_SIZE`] channels, so an uncapped list would bury the guidance that
-/// follows it under a wall of names.
-pub fn name_list(names: &[String]) -> String {
-    if names.len() <= MAX_NAMED_CHANNELS {
-        return names.join(", ");
-    }
-
-    format!(
-        "{}, and {} more",
-        names[..MAX_NAMED_CHANNELS].join(", "),
-        names.len() - MAX_NAMED_CHANNELS,
-    )
-}
-
-/// Returns page size and record limit. `limit` is clamped to `1..=PAGE_SIZE`;
-/// omitting it falls back to [`DEFAULT_LIMIT`]. No input yields an unbounded
-/// record limit.
-pub fn paging(limit: Option<u32>) -> (u32, usize) {
-    let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, PAGE_SIZE);
-    (limit, limit as usize)
-}
-
-/// Escapes a value for interpolation into a double-quoted CEL string literal.
-pub fn cel_escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
-}
-
-pub fn unix_nanos_to_secs_and_subsec_nanos(nanos: i64) -> (i64, i32) {
-    let secs = nanos.div_euclid(NANOS_PER_SEC);
-    let subsec_nanos = nanos.rem_euclid(NANOS_PER_SEC) as i32;
-    (secs, subsec_nanos)
-}
-
-pub fn secs_and_subsec_nanos_to_unix_nanos(sec: i64, subsec_nanos: i32) -> i64 {
-    sec * NANOS_PER_SEC + i64::from(subsec_nanos)
-}
-
 /// A fully-qualified Arrow column name with the channel-specific fields the
 /// data pipeline cares about. `Display` emits the canonical Parquet column-name
 /// string: `<name> {channel_id="...", bit_field_element="...", run="...", units="..."}`.
@@ -81,6 +43,18 @@ pub fn secs_and_subsec_nanos_to_unix_nanos(sec: i64, subsec_nanos: i32) -> i64 {
 pub struct ColumnName {
     name: String,
     channel_id: String,
+    bit_field_element: Option<String>,
+    run: Option<String>,
+    units: Option<String>,
+}
+
+/// Builder for [`ColumnName`]. `name` and `channel_id` are required at
+/// construction time; `bit_field_element`, `run`, and `units` are optional and
+/// each silently drop empty / `None` inputs to keep [`ColumnName`]'s `Display`
+/// from emitting `key=""` pairs.
+pub struct ColumnNameBuilder<'a> {
+    name: &'a str,
+    channel_id: &'a str,
     bit_field_element: Option<String>,
     run: Option<String>,
     units: Option<String>,
@@ -200,18 +174,6 @@ impl TryFrom<&str> for ColumnName {
     }
 }
 
-/// Builder for [`ColumnName`]. `name` and `channel_id` are required at
-/// construction time; `bit_field_element`, `run`, and `units` are optional and
-/// each silently drop empty / `None` inputs to keep [`ColumnName`]'s `Display`
-/// from emitting `key=""` pairs.
-pub struct ColumnNameBuilder<'a> {
-    name: &'a str,
-    channel_id: &'a str,
-    bit_field_element: Option<String>,
-    run: Option<String>,
-    units: Option<String>,
-}
-
 impl<'a> ColumnNameBuilder<'a> {
     pub fn bit_field_element(mut self, value: Option<&str>) -> Self {
         self.bit_field_element = value.filter(|s| !s.is_empty()).map(str::to_string);
@@ -237,4 +199,42 @@ impl<'a> ColumnNameBuilder<'a> {
             units: self.units,
         }
     }
+}
+
+/// Formats channel names for an error or a warning. A selection can hold up to
+/// [`PAGE_SIZE`] channels, so an uncapped list would bury the guidance that
+/// follows it under a wall of names.
+pub fn name_list(names: &[String]) -> String {
+    if names.len() <= MAX_NAMED_CHANNELS {
+        return names.join(", ");
+    }
+
+    format!(
+        "{}, and {} more",
+        names[..MAX_NAMED_CHANNELS].join(", "),
+        names.len() - MAX_NAMED_CHANNELS,
+    )
+}
+
+/// Returns page size and record limit. `limit` is clamped to `1..=PAGE_SIZE`;
+/// omitting it falls back to [`DEFAULT_LIMIT`]. No input yields an unbounded
+/// record limit.
+pub fn paging(limit: Option<u32>) -> (u32, usize) {
+    let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, PAGE_SIZE);
+    (limit, limit as usize)
+}
+
+/// Escapes a value for interpolation into a double-quoted CEL string literal.
+pub fn cel_escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+pub fn unix_nanos_to_secs_and_subsec_nanos(nanos: i64) -> (i64, i32) {
+    let secs = nanos.div_euclid(NANOS_PER_SEC);
+    let subsec_nanos = nanos.rem_euclid(NANOS_PER_SEC) as i32;
+    (secs, subsec_nanos)
+}
+
+pub fn secs_and_subsec_nanos_to_unix_nanos(sec: i64, subsec_nanos: i32) -> i64 {
+    sec * NANOS_PER_SEC + i64::from(subsec_nanos)
 }

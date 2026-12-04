@@ -21,7 +21,10 @@ async fn service_with_mock(mock: MockRunServiceImpl) -> (RunService, JoinHandle<
     });
 
     (
-        RunService::new(channel, crate::policy::RetryPolicy::default()),
+        RunService::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
+            crate::policy::RetryPolicy::default(),
+        ),
         handle,
     )
 }
@@ -45,7 +48,12 @@ async fn list_runs_returns_single_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let runs = service
-        .list_runs("name == \"launch\"".to_string(), None, None)
+        .list_runs(
+            &crate::test_util::request_context(),
+            "name == \"launch\"".to_string(),
+            None,
+            None,
+        )
         .await
         .expect("list_runs failed")
         .items;
@@ -86,7 +94,12 @@ async fn list_runs_paginates_until_token_empty() {
     let (service, _h) = service_with_mock(mock).await;
 
     let runs = service
-        .list_runs(String::new(), None, None)
+        .list_runs(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_runs failed")
         .items;
@@ -119,7 +132,12 @@ async fn list_runs_respects_limit() {
     let (service, _h) = service_with_mock(mock).await;
 
     let runs = service
-        .list_runs(String::new(), None, Some(2))
+        .list_runs(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(2),
+        )
         .await
         .expect("list_runs failed")
         .items;
@@ -171,7 +189,12 @@ async fn list_runs_truncates_to_limit_across_pages() {
     let (service, _h) = service_with_mock(mock).await;
 
     let runs = service
-        .list_runs(String::new(), None, Some(3))
+        .list_runs(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(3),
+        )
         .await
         .expect("list_runs failed")
         .items;
@@ -193,7 +216,12 @@ async fn list_runs_breaks_on_empty_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let runs = service
-        .list_runs(String::new(), None, None)
+        .list_runs(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_runs failed")
         .items;
@@ -210,7 +238,12 @@ async fn list_runs_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .list_runs(String::new(), None, None)
+        .list_runs(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect_err("expected error");
 
@@ -250,6 +283,7 @@ async fn update_run_builds_mask_from_provided_fields() {
 
     let run = service
         .update_run(
+            &crate::test_util::request_context(),
             "r1".to_string(),
             Some("renamed".to_string()),
             None,
@@ -276,6 +310,7 @@ async fn update_run_propagates_grpc_error() {
 
     let err = service
         .update_run(
+            &crate::test_util::request_context(),
             "r1".to_string(),
             Some("x".to_string()),
             None,

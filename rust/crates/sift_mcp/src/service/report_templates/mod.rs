@@ -1,8 +1,9 @@
-use crate::grpc::GrpcChannel;
+use crate::grpc::GrpcChannelProvider;
 use crate::policy::{RetryPolicy, once, with_retry};
 use crate::service::common;
 use anyhow::{Context, Result, anyhow};
 use pbjson_types::FieldMask;
+use rmcp::{RoleServer, service::RequestContext};
 use sift_rs::{
     metadata::v1::MetadataValue,
     report_templates::v1::{
@@ -13,9 +14,16 @@ use sift_rs::{
         report_template_service_client::ReportTemplateServiceClient,
     },
 };
+use std::sync::Arc;
 
 #[cfg(test)]
 mod test;
+
+#[derive(Clone)]
+pub struct ReportTemplateService {
+    channel_provider: Arc<dyn GrpcChannelProvider>,
+    policy: RetryPolicy,
+}
 
 #[allow(clippy::enum_variant_names)]
 pub enum TemplateRuleIdentifier {
@@ -33,19 +41,17 @@ pub struct ReportTemplateUpdate {
     pub is_archived: Option<bool>,
 }
 
-#[derive(Clone)]
-pub struct ReportTemplateService {
-    channel: GrpcChannel,
-    policy: RetryPolicy,
-}
-
 impl ReportTemplateService {
-    pub fn new(channel: GrpcChannel, policy: RetryPolicy) -> Self {
-        Self { channel, policy }
+    pub fn new(channel_provider: Arc<dyn GrpcChannelProvider>, policy: RetryPolicy) -> Self {
+        Self {
+            channel_provider,
+            policy,
+        }
     }
 
     pub async fn list_report_templates(
         &self,
+        context: &RequestContext<RoleServer>,
         filter: String,
         order_by: Option<String>,
         limit: Option<u32>,
@@ -60,14 +66,14 @@ impl ReportTemplateService {
         let organization_id = organization_id.unwrap_or_default();
 
         loop {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let filter = filter.clone();
             let order_by = order_by.clone();
             let organization_id = organization_id.clone();
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let channel = channel.clone();
+                let channel = channel_provider.get(context);
                 let filter = filter.clone();
                 let order_by = order_by.clone();
                 let organization_id = organization_id.clone();
@@ -113,6 +119,7 @@ impl ReportTemplateService {
     #[expect(clippy::too_many_arguments)]
     pub async fn create_report_template(
         &self,
+        context: &RequestContext<RoleServer>,
         organization_id: Option<String>,
         name: String,
         client_key: Option<String>,
@@ -144,9 +151,9 @@ impl ReportTemplateService {
             metadata,
         };
 
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = once(move || async move {
-            let mut client = ReportTemplateServiceClient::new(channel);
+            let mut client = ReportTemplateServiceClient::new(channel_provider.get(context));
             client
                 .create_report_template(request)
                 .await
@@ -161,6 +168,7 @@ impl ReportTemplateService {
 
     pub async fn update_report_template(
         &self,
+        context: &RequestContext<RoleServer>,
         report_template_id: String,
         changes: ReportTemplateUpdate,
     ) -> Result<ReportTemplate> {
@@ -195,7 +203,7 @@ impl ReportTemplateService {
             paths.push("tags".to_string());
         }
         if let Some(rules) = rules {
-            template.rules = template_rules_from_identifier(rules);
+            template.rules = Self::template_rules_from_identifier(rules);
             paths.push("rules".to_string());
         }
         if let Some(metadata) = metadata {
@@ -207,9 +215,9 @@ impl ReportTemplateService {
             paths.push("is_archived".to_string());
         }
 
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let template = template.clone();
             let paths = paths.clone();
             async move {
@@ -229,23 +237,23 @@ impl ReportTemplateService {
         resp.report_template
             .ok_or_else(|| anyhow!("update_report_template response missing report_template"))
     }
-}
 
-fn template_rules_from_identifier(rules: TemplateRuleIdentifier) -> Vec<ReportTemplateRule> {
-    match rules {
-        TemplateRuleIdentifier::RuleIds(rule_ids) => rule_ids
-            .into_iter()
-            .map(|rule_id| ReportTemplateRule {
-                rule_id,
-                ..Default::default()
-            })
-            .collect(),
-        TemplateRuleIdentifier::RuleClientKeys(client_keys) => client_keys
-            .into_iter()
-            .map(|client_key| ReportTemplateRule {
-                client_key,
-                ..Default::default()
-            })
-            .collect(),
+    fn template_rules_from_identifier(rules: TemplateRuleIdentifier) -> Vec<ReportTemplateRule> {
+        match rules {
+            TemplateRuleIdentifier::RuleIds(rule_ids) => rule_ids
+                .into_iter()
+                .map(|rule_id| ReportTemplateRule {
+                    rule_id,
+                    ..Default::default()
+                })
+                .collect(),
+            TemplateRuleIdentifier::RuleClientKeys(client_keys) => client_keys
+                .into_iter()
+                .map(|client_key| ReportTemplateRule {
+                    client_key,
+                    ..Default::default()
+                })
+                .collect(),
+        }
     }
 }

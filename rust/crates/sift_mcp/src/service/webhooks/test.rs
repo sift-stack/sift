@@ -21,7 +21,10 @@ async fn service_with_mock(mock: MockWebhookServiceImpl) -> (WebhookService, Joi
     });
 
     (
-        WebhookService::new(channel, crate::policy::RetryPolicy::default()),
+        WebhookService::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
+            crate::policy::RetryPolicy::default(),
+        ),
         handle,
     )
 }
@@ -53,6 +56,7 @@ async fn list_webhooks_returns_single_page() {
 
     let page = service
         .list_webhooks(
+            &crate::test_util::request_context(),
             "is_archived == false".to_string(),
             Some("created_date desc".to_string()),
             None,
@@ -85,7 +89,12 @@ async fn list_webhooks_paginates_until_token_empty() {
     let (service, _h) = service_with_mock(mock).await;
 
     let page = service
-        .list_webhooks(String::new(), None, None)
+        .list_webhooks(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_webhooks failed");
 
@@ -108,7 +117,12 @@ async fn list_webhooks_truncates_to_limit_and_reports_more() {
     let (service, _h) = service_with_mock(mock).await;
 
     let page = service
-        .list_webhooks(String::new(), None, Some(2))
+        .list_webhooks(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(2),
+        )
         .await
         .expect("list_webhooks failed");
 
@@ -129,7 +143,12 @@ async fn list_webhooks_breaks_on_empty_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let page = service
-        .list_webhooks(String::new(), None, None)
+        .list_webhooks(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_webhooks failed");
 
@@ -146,7 +165,12 @@ async fn list_webhooks_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .list_webhooks(String::new(), None, None)
+        .list_webhooks(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect_err("expected error");
 
@@ -182,7 +206,12 @@ async fn list_webhooks_withholds_credentials() {
     let (service, _h) = service_with_mock(mock).await;
 
     let page = service
-        .list_webhooks(String::new(), None, None)
+        .list_webhooks(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_webhooks failed");
 
@@ -218,7 +247,7 @@ fn redact_target_keeps_only_scheme_and_domain() {
         ("mailto:secret@example.com", ""),
     ];
     for (input, expected) in cases {
-        assert_eq!(super::redact_target(input), expected, "{input}");
+        assert_eq!(WebhookService::redact_target(input), expected, "{input}");
     }
 }
 
@@ -240,7 +269,10 @@ async fn get_webhooks_filters_by_id_and_includes_archived() {
     let (service, _h) = service_with_mock(mock).await;
 
     let webhooks = service
-        .get_webhooks(&["wh1".to_string(), "wh\"2".to_string()])
+        .get_webhooks(
+            &crate::test_util::request_context(),
+            &["wh1".to_string(), "wh\"2".to_string()],
+        )
         .await
         .expect("get_webhooks failed");
 
@@ -256,7 +288,7 @@ async fn get_webhooks_skips_the_call_for_no_ids() {
     let (service, _h) = service_with_mock(mock).await;
 
     let webhooks = service
-        .get_webhooks(&[])
+        .get_webhooks(&crate::test_util::request_context(), &[])
         .await
         .expect("get_webhooks failed");
 
@@ -277,7 +309,7 @@ async fn get_webhooks_fails_when_the_lookup_is_capped() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .get_webhooks(&["wh0".to_string()])
+        .get_webhooks(&crate::test_util::request_context(), &["wh0".to_string()])
         .await
         .expect_err("expected error");
 

@@ -50,7 +50,10 @@ async fn service_with_mock(
     });
 
     (
-        CalculatedChannelService::new(channel, RetryPolicy::default()),
+        CalculatedChannelService::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
+            RetryPolicy::default(),
+        ),
         handle,
     )
 }
@@ -176,6 +179,7 @@ async fn list_calculated_channels_returns_single_page() {
 
     let channels = service
         .list_calculated_channels(
+            &crate::test_util::request_context(),
             "name == \"thrust_margin\"".to_string(),
             Some("name desc".to_string()),
             None,
@@ -228,7 +232,12 @@ async fn list_calculated_channels_paginates_until_token_empty() {
     let (service, _h) = service_with_mock(mock).await;
 
     let channels = service
-        .list_calculated_channels(String::new(), None, None)
+        .list_calculated_channels(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_calculated_channels failed")
         .items;
@@ -266,7 +275,12 @@ async fn list_calculated_channels_respects_limit() {
     let (service, _h) = service_with_mock(mock).await;
 
     let channels = service
-        .list_calculated_channels(String::new(), None, Some(2))
+        .list_calculated_channels(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(2),
+        )
         .await
         .expect("list_calculated_channels failed")
         .items;
@@ -294,7 +308,12 @@ async fn list_calculated_channels_clamps_limit_to_page_size() {
     let (service, _h) = service_with_mock(mock).await;
 
     let channels = service
-        .list_calculated_channels(String::new(), None, Some(5_000))
+        .list_calculated_channels(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(5_000),
+        )
         .await
         .expect("list_calculated_channels failed")
         .items;
@@ -317,7 +336,12 @@ async fn list_calculated_channels_breaks_on_empty_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let channels = service
-        .list_calculated_channels(String::new(), None, None)
+        .list_calculated_channels(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_calculated_channels failed")
         .items;
@@ -334,7 +358,12 @@ async fn list_calculated_channels_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .list_calculated_channels("nope".to_string(), None, None)
+        .list_calculated_channels(
+            &crate::test_util::request_context(),
+            "nope".to_string(),
+            None,
+            None,
+        )
         .await
         .expect_err("expected error");
 
@@ -372,6 +401,7 @@ async fn list_calculated_channel_versions_builds_request() {
 
     let versions = service
         .list_calculated_channel_versions(
+            &crate::test_util::request_context(),
             "cc1".to_string(),
             "version == 2".to_string(),
             Some("version desc".to_string()),
@@ -417,7 +447,13 @@ async fn list_calculated_channel_versions_paginates_until_token_empty() {
     let (service, _h) = service_with_mock(mock).await;
 
     let versions = service
-        .list_calculated_channel_versions("cc1".to_string(), String::new(), None, None)
+        .list_calculated_channel_versions(
+            &crate::test_util::request_context(),
+            "cc1".to_string(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_calculated_channel_versions failed")
         .items;
@@ -435,7 +471,13 @@ async fn list_calculated_channel_versions_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .list_calculated_channel_versions("missing".to_string(), String::new(), None, None)
+        .list_calculated_channel_versions(
+            &crate::test_util::request_context(),
+            "missing".to_string(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect_err("expected error");
 
@@ -500,7 +542,7 @@ async fn create_calculated_channel_builds_request_with_asset_selection() {
     let (service, _h) = service_with_mock(mock).await;
 
     let written = service
-        .create_calculated_channel(new_channel())
+        .create_calculated_channel(&crate::test_util::request_context(), new_channel())
         .await
         .expect("create_calculated_channel failed");
 
@@ -541,7 +583,7 @@ async fn create_calculated_channel_builds_all_assets_scope() {
     new.tag_ids = vec![];
 
     let written = service
-        .create_calculated_channel(new)
+        .create_calculated_channel(&crate::test_util::request_context(), new)
         .await
         .expect("create_calculated_channel failed");
 
@@ -571,7 +613,7 @@ async fn create_calculated_channel_surfaces_inapplicable_assets() {
     let (service, _h) = service_with_mock(mock).await;
 
     let written = service
-        .create_calculated_channel(new_channel())
+        .create_calculated_channel(&crate::test_util::request_context(), new_channel())
         .await
         .expect("create_calculated_channel failed");
 
@@ -588,7 +630,7 @@ async fn create_calculated_channel_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .create_calculated_channel(new_channel())
+        .create_calculated_channel(&crate::test_util::request_context(), new_channel())
         .await
         .expect_err("expected error");
 
@@ -611,7 +653,7 @@ async fn create_calculated_channel_errors_when_response_missing_channel() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .create_calculated_channel(new_channel())
+        .create_calculated_channel(&crate::test_util::request_context(), new_channel())
         .await
         .expect_err("expected error");
 
@@ -662,6 +704,7 @@ async fn update_calculated_channel_name_only_sets_name_mask() {
 
     let written = service
         .update_calculated_channel(
+            &crate::test_util::request_context(),
             "cc1".to_string(),
             CalculatedChannelUpdate {
                 name: Some("renamed".into()),
@@ -714,6 +757,7 @@ async fn update_calculated_channel_sets_every_provided_field_in_mask() {
 
     service
         .update_calculated_channel(
+            &crate::test_util::request_context(),
             "cc1".to_string(),
             CalculatedChannelUpdate {
                 name: Some("renamed".into()),
@@ -763,6 +807,7 @@ async fn update_calculated_channel_expression_replaces_query_configuration() {
 
     service
         .update_calculated_channel(
+            &crate::test_util::request_context(),
             "cc1".to_string(),
             CalculatedChannelUpdate {
                 expression: Some("$1 * 2".into()),
@@ -807,6 +852,7 @@ async fn update_calculated_channel_asset_ids_preserve_existing_tag_ids() {
 
     service
         .update_calculated_channel(
+            &crate::test_util::request_context(),
             "cc1".to_string(),
             CalculatedChannelUpdate {
                 asset_ids: Some(vec!["asset-2".into(), "asset-3".into()]),
@@ -846,6 +892,7 @@ async fn update_calculated_channel_all_assets_replaces_selection_scope() {
 
     service
         .update_calculated_channel(
+            &crate::test_util::request_context(),
             "cc1".to_string(),
             CalculatedChannelUpdate {
                 all_assets: Some(true),
@@ -869,6 +916,7 @@ async fn update_calculated_channel_errors_when_channel_missing() {
 
     let err = service
         .update_calculated_channel(
+            &crate::test_util::request_context(),
             "missing".to_string(),
             CalculatedChannelUpdate {
                 name: Some("renamed".into()),
@@ -897,6 +945,7 @@ async fn update_calculated_channel_propagates_grpc_error() {
 
     let err = service
         .update_calculated_channel(
+            &crate::test_util::request_context(),
             "cc1".to_string(),
             CalculatedChannelUpdate {
                 name: Some("renamed".into()),
@@ -936,7 +985,7 @@ async fn archive_calculated_channel_masks_is_archived_only() {
     let (service, _h) = service_with_mock(mock).await;
 
     let written = service
-        .archive_calculated_channel("cc1".to_string())
+        .archive_calculated_channel(&crate::test_util::request_context(), "cc1".to_string())
         .await
         .expect("archive_calculated_channel failed");
 
@@ -959,7 +1008,7 @@ async fn archive_calculated_channel_does_not_read_first() {
     let (service, _h) = service_with_mock(mock).await;
 
     service
-        .archive_calculated_channel("cc1".to_string())
+        .archive_calculated_channel(&crate::test_util::request_context(), "cc1".to_string())
         .await
         .expect("archive_calculated_channel failed");
 }
@@ -988,7 +1037,7 @@ async fn unarchive_calculated_channel_masks_is_archived_false() {
     let (service, _h) = service_with_mock(mock).await;
 
     let written = service
-        .unarchive_calculated_channel("cc1".to_string())
+        .unarchive_calculated_channel(&crate::test_util::request_context(), "cc1".to_string())
         .await
         .expect("unarchive_calculated_channel failed");
 
@@ -1004,7 +1053,7 @@ async fn unarchive_calculated_channel_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .unarchive_calculated_channel("missing".to_string())
+        .unarchive_calculated_channel(&crate::test_util::request_context(), "missing".to_string())
         .await
         .expect_err("expected error");
 
@@ -1027,7 +1076,7 @@ async fn archive_calculated_channel_errors_when_response_missing_channel() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .archive_calculated_channel("cc1".to_string())
+        .archive_calculated_channel(&crate::test_util::request_context(), "cc1".to_string())
         .await
         .expect_err("expected error");
 
@@ -1051,7 +1100,7 @@ async fn archive_calculated_channel_sets_is_archived_true() {
     let (service, _h) = service_with_mock(mock).await;
 
     let written = service
-        .archive_calculated_channel("cc1".to_string())
+        .archive_calculated_channel(&crate::test_util::request_context(), "cc1".to_string())
         .await
         .expect("archive_calculated_channel failed");
 
@@ -1160,6 +1209,7 @@ async fn resolve_calculated_channels_scopes_lookup_to_asset_and_builds_resolve_r
 
     let resolution = service
         .resolve_calculated_channels(
+            &crate::test_util::request_context(),
             vec!["thrust_margin".to_string(), "chamber_delta".to_string()],
             Vec::new(),
             "asset-1".to_string(),
@@ -1217,6 +1267,7 @@ async fn resolve_calculated_channels_omits_run_when_absent() {
 
     let resolution = service
         .resolve_calculated_channels(
+            &crate::test_util::request_context(),
             vec!["thrust_margin".to_string()],
             Vec::new(),
             "asset-1".to_string(),
@@ -1273,6 +1324,7 @@ async fn resolve_calculated_channels_reports_inapplicable_channel() {
 
     let resolution = service
         .resolve_calculated_channels(
+            &crate::test_util::request_context(),
             vec!["thrust_margin".to_string(), "chamber_delta".to_string()],
             Vec::new(),
             "asset-1".to_string(),
@@ -1325,6 +1377,7 @@ async fn resolve_calculated_channels_rejects_other_asset_resolution() {
 
     let resolution = service
         .resolve_calculated_channels(
+            &crate::test_util::request_context(),
             vec!["thrust_margin".to_string()],
             Vec::new(),
             "asset-1".to_string(),
@@ -1355,6 +1408,7 @@ async fn resolve_calculated_channels_flags_unknown_name() {
 
     let resolution = service
         .resolve_calculated_channels(
+            &crate::test_util::request_context(),
             vec!["not_a_channel".to_string()],
             Vec::new(),
             "asset-1".to_string(),
@@ -1393,6 +1447,7 @@ async fn resolve_calculated_channels_reports_ambiguous_name() {
 
     let resolution = service
         .resolve_calculated_channels(
+            &crate::test_util::request_context(),
             vec!["thrust_margin".to_string()],
             Vec::new(),
             "asset-1".to_string(),
@@ -1433,6 +1488,7 @@ async fn resolve_calculated_channels_rejects_truncated_lookup() {
 
     let err = service
         .resolve_calculated_channels(
+            &crate::test_util::request_context(),
             vec!["channel.0".to_string()],
             Vec::new(),
             "asset-1".to_string(),
@@ -1463,6 +1519,7 @@ async fn resolve_calculated_channels_propagates_grpc_error() {
 
     let err = service
         .resolve_calculated_channels(
+            &crate::test_util::request_context(),
             vec!["thrust_margin".to_string()],
             Vec::new(),
             "asset-1".to_string(),
@@ -1506,6 +1563,7 @@ async fn resolve_calculated_channels_errors_on_response_count_mismatch() {
 
     let err = service
         .resolve_calculated_channels(
+            &crate::test_util::request_context(),
             vec!["thrust_margin".to_string(), "chamber_delta".to_string()],
             Vec::new(),
             "asset-1".to_string(),
@@ -1565,6 +1623,7 @@ async fn resolve_calculated_channels_errors_when_responses_are_reordered() {
 
     let err = service
         .resolve_calculated_channels(
+            &crate::test_util::request_context(),
             vec!["thrust_margin".to_string(), "chamber_delta".to_string()],
             Vec::new(),
             "asset-1".to_string(),
@@ -1626,6 +1685,7 @@ async fn resolve_calculated_channels_accepts_matching_and_absent_echo() {
 
     let resolution = service
         .resolve_calculated_channels(
+            &crate::test_util::request_context(),
             vec!["thrust_margin".to_string(), "chamber_delta".to_string()],
             Vec::new(),
             "asset-1".to_string(),
@@ -1737,6 +1797,7 @@ async fn resolve_drafts_sends_configuration_and_picks_the_asset() {
     let (service, _h) = service_with_mock(mock).await;
     let resolution = service
         .resolve_calculated_channels(
+            &crate::test_util::request_context(),
             Vec::new(),
             vec![draft("core_x2", "$1 * 2"), draft("core_p1", "$1 + 1")],
             "asset-1".into(),
@@ -1805,6 +1866,7 @@ async fn resolve_drafts_reports_each_failure_per_entry() {
     let (service, _h) = service_with_mock(mock).await;
     let resolution = service
         .resolve_calculated_channels(
+            &crate::test_util::request_context(),
             Vec::new(),
             vec![
                 draft("a", "missing"),

@@ -36,7 +36,10 @@ async fn service_with_mock(mock: MockDataServiceImpl) -> (DataService, JoinHandl
     });
 
     (
-        DataService::new(channel, crate::policy::RetryPolicy::default()),
+        DataService::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
+            crate::policy::RetryPolicy::default(),
+        ),
         handle,
     )
 }
@@ -191,7 +194,13 @@ async fn get_data_empty_inputs_errors() {
 
     let mut buffer = Vec::new();
     let err = service
-        .get_data(&[], asset_range(0, 1_000_000_000), 0, &mut buffer)
+        .get_data(
+            &crate::test_util::request_context(),
+            &[],
+            asset_range(0, 1_000_000_000),
+            0,
+            &mut buffer,
+        )
         .await
         .expect_err("expected error on empty channel_inputs");
 
@@ -218,6 +227,7 @@ async fn get_data_writes_double_channel_to_parquet() {
     let mut buffer = Vec::new();
     service
         .get_data(
+            &crate::test_util::request_context(),
             &[raw_channel("c1")],
             asset_range(0, 3_000_000_000),
             0,
@@ -263,6 +273,7 @@ async fn get_data_merges_disjoint_timestamps_with_nulls() {
     let mut buffer = Vec::new();
     service
         .get_data(
+            &crate::test_util::request_context(),
             &[raw_channel("c1"), raw_channel("c2")],
             asset_range(0, 4_000_000_000),
             0,
@@ -309,6 +320,7 @@ async fn get_data_paginates_until_token_empty() {
     let mut buffer = Vec::new();
     service
         .get_data(
+            &crate::test_util::request_context(),
             &[raw_channel("c1")],
             asset_range(0, 3_000_000_000),
             0,
@@ -358,6 +370,7 @@ async fn get_data_orders_rows_when_a_page_returns_the_later_run_first() {
     let mut buffer = Vec::new();
     let output = service
         .get_data(
+            &crate::test_util::request_context(),
             &[raw_channel("c1"), raw_channel("c2")],
             asset_range(0, 6_000_000_000),
             0,
@@ -431,6 +444,7 @@ async fn get_data_keeps_one_sample_per_timestamp_when_runs_overlap() {
         let mut buffer = Vec::new();
         let output = service
             .get_data(
+                &crate::test_util::request_context(),
                 &[raw_channel("c1")],
                 asset_range(0, 4_000_000_000),
                 0,
@@ -502,6 +516,7 @@ async fn get_data_counts_only_timestamps_whose_samples_disagree() {
     let mut buffer = Vec::new();
     let output = service
         .get_data(
+            &crate::test_util::request_context(),
             &[raw_channel("c1")],
             asset_range(0, 5_000_000_000),
             0,
@@ -548,6 +563,7 @@ async fn get_data_keeps_one_sample_per_timestamp_within_a_run() {
     let mut buffer = Vec::new();
     let output = service
         .get_data(
+            &crate::test_util::request_context(),
             &[raw_channel("c1")],
             TimeRange::Run {
                 run: Box::new(Run {
@@ -592,6 +608,7 @@ async fn get_data_requests_large_pages() {
     let mut buffer = Vec::new();
     service
         .get_data(
+            &crate::test_util::request_context(),
             &[raw_channel("c1")],
             asset_range(0, 3_000_000_000),
             0,
@@ -611,6 +628,7 @@ async fn get_data_propagates_grpc_error() {
     let mut buffer = Vec::new();
     let err = service
         .get_data(
+            &crate::test_util::request_context(),
             &[raw_channel("c1")],
             asset_range(0, 1_000_000_000),
             0,
@@ -640,7 +658,13 @@ async fn get_data_run_without_start_time_errors() {
 
     let mut buffer = Vec::new();
     let err = service
-        .get_data(&[raw_channel("c1")], time_range, 0, &mut buffer)
+        .get_data(
+            &crate::test_util::request_context(),
+            &[raw_channel("c1")],
+            time_range,
+            0,
+            &mut buffer,
+        )
         .await
         .expect_err("expected error for run with no start_time");
 
@@ -664,6 +688,7 @@ async fn get_data_identifies_channels_that_returned_no_samples() {
     let mut buffer = Vec::new();
     let output = service
         .get_data(
+            &crate::test_util::request_context(),
             &[
                 named_raw_channel("c1", "loud"),
                 named_raw_channel("c2", "quiet"),
@@ -709,6 +734,7 @@ async fn get_data_does_not_report_a_calculated_channel_that_returned_data() {
     let mut buffer = Vec::new();
     let output = service
         .get_data(
+            &crate::test_util::request_context(),
             &[saved_calculation("derived_thrust", "$1 * 2", "ch-1")],
             asset_range(0, 4_000_000_000),
             0,
@@ -741,6 +767,7 @@ async fn get_data_reports_nothing_empty_when_every_channel_has_samples() {
     let mut buffer = Vec::new();
     let output = service
         .get_data(
+            &crate::test_util::request_context(),
             &[named_raw_channel("c1", "a"), named_raw_channel("c2", "b")],
             asset_range(0, 4_000_000_000),
             0,
@@ -764,6 +791,7 @@ async fn get_data_reports_empty_registration_ids_and_calculation_keys() {
     let (service, _h) = service_with_mock(mock).await;
     let err = service
         .get_data(
+            &crate::test_util::request_context(),
             &[
                 named_raw_channel("c1", "state.mode"),
                 named_raw_channel("c2", "state.mode"),
@@ -797,6 +825,7 @@ async fn get_data_no_samples_error_identifies_every_channel() {
     let mut buffer = Vec::new();
     let err = service
         .get_data(
+            &crate::test_util::request_context(),
             &[
                 named_raw_channel("c1", "pressure"),
                 named_raw_channel("c2", "temperature"),
@@ -832,7 +861,13 @@ async fn get_data_no_samples_error_caps_the_channel_list() {
     let (service, _h) = service_with_mock(mock).await;
     let mut buffer = Vec::new();
     let err = service
-        .get_data(&inputs, asset_range(0, 4_000_000_000), 0, &mut buffer)
+        .get_data(
+            &crate::test_util::request_context(),
+            &inputs,
+            asset_range(0, 4_000_000_000),
+            0,
+            &mut buffer,
+        )
         .await
         .expect_err("expected an error when nothing returned samples");
 
@@ -1009,6 +1044,7 @@ async fn get_data_sends_saved_calculation_query() {
     let mut buffer = Vec::new();
     service
         .get_data(
+            &crate::test_util::request_context(),
             &[saved_calculation("thrust_margin", "$1 * 2", "c1")],
             asset_range(0, 3_000_000_000),
             0,
@@ -1048,6 +1084,7 @@ async fn get_data_reports_the_applied_sample_rate() {
     let mut buffer = Vec::new();
     let output = service
         .get_data(
+            &crate::test_util::request_context(),
             &[raw_channel("c1")],
             asset_range(0, 3_000_000_000),
             100,
@@ -1082,6 +1119,7 @@ async fn get_data_reports_raw_when_nothing_was_decimated() {
     let mut buffer = Vec::new();
     let output = service
         .get_data(
+            &crate::test_util::request_context(),
             &[raw_channel("c1")],
             asset_range(0, 3_000_000_000),
             0,
@@ -1116,6 +1154,7 @@ async fn get_data_flags_a_file_that_mixes_decimated_and_raw_channels() {
     let mut buffer = Vec::new();
     let output = service
         .get_data(
+            &crate::test_util::request_context(),
             &[raw_channel("c1"), raw_channel("c2")],
             asset_range(0, 3_000_000_000),
             100,

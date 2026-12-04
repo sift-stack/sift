@@ -8,35 +8,37 @@ pub struct BatchResult<T, E> {
     pub not_attempted: Vec<usize>,
 }
 
-pub async fn execute<T, R, E, F, Fut>(
-    items: Vec<T>,
-    mut operation: F,
-    should_stop: impl Fn(&E) -> bool,
-) -> BatchResult<R, E>
-where
-    F: FnMut(T) -> Fut,
-    Fut: Future<Output = Result<R, E>>,
-{
-    let count = items.len();
-    let mut result = BatchResult {
-        successes: Vec::new(),
-        failures: Vec::new(),
-        not_attempted: Vec::new(),
-    };
-    for (index, item) in items.into_iter().enumerate() {
-        match operation(item).await {
-            Ok(value) => result.successes.push((index, value)),
-            Err(error) => {
-                let stop = should_stop(&error);
-                result.failures.push((index, error));
-                if stop {
-                    result.not_attempted.extend(index + 1..count);
-                    break;
+impl<R, E> BatchResult<R, E> {
+    pub async fn execute<T, F, Fut>(
+        items: Vec<T>,
+        mut operation: F,
+        should_stop: impl Fn(&E) -> bool,
+    ) -> Self
+    where
+        F: FnMut(T) -> Fut,
+        Fut: Future<Output = Result<R, E>>,
+    {
+        let count = items.len();
+        let mut result = Self {
+            successes: Vec::new(),
+            failures: Vec::new(),
+            not_attempted: Vec::new(),
+        };
+        for (index, item) in items.into_iter().enumerate() {
+            match operation(item).await {
+                Ok(value) => result.successes.push((index, value)),
+                Err(error) => {
+                    let stop = should_stop(&error);
+                    result.failures.push((index, error));
+                    if stop {
+                        result.not_attempted.extend(index + 1..count);
+                        break;
+                    }
                 }
             }
         }
+        result
     }
-    result
 }
 
 #[cfg(test)]
@@ -46,7 +48,7 @@ mod test {
 
     #[tokio::test]
     async fn preserves_indices_and_continues_after_item_failure() {
-        let result = execute(
+        let result = BatchResult::execute(
             vec![0, 1, 2],
             |item| async move {
                 if item == 1 {
@@ -66,7 +68,7 @@ mod test {
     #[tokio::test]
     async fn stops_without_attempting_or_retrying_the_tail() {
         let calls = AtomicUsize::new(0);
-        let result = execute(
+        let result = BatchResult::execute(
             vec![0, 1, 2, 3],
             |item| {
                 calls.fetch_add(1, Ordering::SeqCst);

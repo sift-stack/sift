@@ -1,8 +1,9 @@
-use crate::grpc::GrpcChannel;
+use crate::grpc::GrpcChannelProvider;
 use crate::policy::{RetryPolicy, with_retry};
 use crate::service::common;
 use anyhow::{Context, Result, anyhow};
 use pbjson_types::FieldMask;
+use rmcp::{RoleServer, service::RequestContext};
 use sift_rs::{
     assets::v1::{
         Asset, ListAssetsRequest, ListAssetsResponse, UpdateAssetRequest,
@@ -10,23 +11,28 @@ use sift_rs::{
     },
     metadata::v1::MetadataValue,
 };
+use std::sync::Arc;
 
 #[cfg(test)]
 mod test;
 
 #[derive(Clone)]
 pub struct AssetService {
-    channel: GrpcChannel,
+    channel_provider: Arc<dyn GrpcChannelProvider>,
     policy: RetryPolicy,
 }
 
 impl AssetService {
-    pub fn new(channel: GrpcChannel, policy: RetryPolicy) -> Self {
-        Self { channel, policy }
+    pub fn new(channel_provider: Arc<dyn GrpcChannelProvider>, policy: RetryPolicy) -> Self {
+        Self {
+            channel_provider,
+            policy,
+        }
     }
 
     pub async fn list_assets(
         &self,
+        context: &RequestContext<RoleServer>,
         filter: String,
         order_by: Option<String>,
         limit: Option<u32>,
@@ -40,13 +46,13 @@ impl AssetService {
         let order_by = order_by.unwrap_or_default();
 
         loop {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let filter = filter.clone();
             let order_by = order_by.clone();
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let channel = channel.clone();
+                let channel = channel_provider.get(context);
                 let filter = filter.clone();
                 let order_by = order_by.clone();
                 let token = token.clone();
@@ -106,6 +112,7 @@ impl AssetService {
     /// appending.
     pub async fn update_asset(
         &self,
+        context: &RequestContext<RoleServer>,
         asset_id: String,
         tags: Option<Vec<String>>,
         metadata: Option<Vec<MetadataValue>>,
@@ -125,9 +132,9 @@ impl AssetService {
             paths.push("metadata".to_string());
         }
 
-        let grpc_channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = with_retry(&self.policy, move || {
-            let grpc_channel = grpc_channel.clone();
+            let grpc_channel = channel_provider.get(context);
             let asset = asset.clone();
             let paths = paths.clone();
             async move {

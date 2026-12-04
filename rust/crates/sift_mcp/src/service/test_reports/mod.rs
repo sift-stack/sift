@@ -1,6 +1,8 @@
-use crate::grpc::GrpcChannel;
+use crate::grpc::GrpcChannelProvider;
+use rmcp::{RoleServer, service::RequestContext};
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::policy::{RetryPolicy, once, with_retry};
 use crate::service::common;
@@ -18,6 +20,17 @@ use spec::{BuiltReport, BuiltStep};
 #[cfg(test)]
 mod test;
 
+/// Canonical proto prefixes for the enum-valued filter fields (`status`, `step_type`,
+/// `measurement_type`).
+const ENUM_VALUE_PREFIXES: [&str; 3] =
+    ["TEST_STATUS_", "TEST_STEP_TYPE_", "TEST_MEASUREMENT_TYPE_"];
+
+#[derive(Clone)]
+pub struct TestReportService {
+    channel_provider: Arc<dyn GrpcChannelProvider>,
+    policy: RetryPolicy,
+}
+
 /// Summary of a report created by [`TestReportService::create_test_report`].
 #[derive(Debug)]
 pub struct CreatedReport {
@@ -26,100 +39,22 @@ pub struct CreatedReport {
     pub measurements_created: usize,
 }
 
-#[derive(Clone)]
-pub struct TestReportService {
-    channel: GrpcChannel,
-    policy: RetryPolicy,
-}
-
-/// Canonical proto prefixes for the enum-valued filter fields (`status`, `step_type`,
-/// `measurement_type`).
-const ENUM_VALUE_PREFIXES: [&str; 3] =
-    ["TEST_STATUS_", "TEST_STEP_TYPE_", "TEST_MEASUREMENT_TYPE_"];
-
-/// Rewrite canonical enum names inside a CEL filter to the short form the backend accepts.
-///
-/// The backend's filter evaluator matches enum values by their short, lowercase name
-/// (`status == "failed"`), but every list/count response and tool description uses the canonical
-/// proto name (`TEST_STATUS_FAILED`). A caller who copies a value out of a result and filters on
-/// it would otherwise hit an opaque backend error. Rewriting here lets the documented canonical
-/// form work without changing what the agent is told to send.
-///
-/// This is a client-side shim. The fix belongs in the backend evaluator (accept the canonical
-/// name directly); remove this once that ships.
-///
-/// Only the contents of double-quoted string literals are touched, so field names and operators
-/// are left intact. A literal is rewritten only when it is a prefix followed by a non-empty
-/// uppercase/underscore/digit suffix, which keeps unrelated string values (e.g. metadata) safe.
-fn normalize_enum_filter(filter: &str) -> String {
-    let mut out = String::with_capacity(filter.len());
-    let mut chars = filter.chars();
-
-    while let Some(c) = chars.next() {
-        if c != '"' {
-            out.push(c);
-            continue;
-        }
-
-        // Opening quote: collect the literal's raw contents, preserving escape sequences, up to
-        // the closing quote.
-        out.push('"');
-        let mut content = String::new();
-        let mut closed = false;
-        while let Some(ch) = chars.next() {
-            match ch {
-                '\\' => {
-                    content.push(ch);
-                    if let Some(escaped) = chars.next() {
-                        content.push(escaped);
-                    }
-                }
-                '"' => {
-                    closed = true;
-                    break;
-                }
-                _ => content.push(ch),
-            }
-        }
-
-        out.push_str(&shorten_enum_value(&content));
-        if closed {
-            out.push('"');
-        }
-    }
-
-    out
-}
-
-/// Map a single canonical enum value to its short form, borrowing the input unchanged when it is
-/// not a recognized enum value.
-fn shorten_enum_value(content: &str) -> Cow<'_, str> {
-    for prefix in ENUM_VALUE_PREFIXES {
-        if let Some(rest) = content.strip_prefix(prefix) {
-            let is_enum_suffix = !rest.is_empty()
-                && rest
-                    .bytes()
-                    .all(|b| b.is_ascii_uppercase() || b == b'_' || b.is_ascii_digit());
-            if is_enum_suffix {
-                return Cow::Owned(rest.to_ascii_lowercase());
-            }
-        }
-    }
-    Cow::Borrowed(content)
-}
-
 impl TestReportService {
-    pub fn new(channel: GrpcChannel, policy: RetryPolicy) -> Self {
-        Self { channel, policy }
+    pub fn new(channel_provider: Arc<dyn GrpcChannelProvider>, policy: RetryPolicy) -> Self {
+        Self {
+            channel_provider,
+            policy,
+        }
     }
 
     pub async fn list_test_reports(
         &self,
+        context: &RequestContext<RoleServer>,
         filter: String,
         order_by: Option<String>,
         limit: Option<u32>,
     ) -> Result<common::Page<TestReport>> {
-        let filter = normalize_enum_filter(&filter);
+        let filter = Self::normalize_enum_filter(&filter);
         let (page_size, record_limit) = common::paging(limit);
         let order_by = order_by.unwrap_or_default();
         let mut page_token = String::new();
@@ -127,13 +62,13 @@ impl TestReportService {
         let mut has_more = false;
 
         loop {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let filter = filter.clone();
             let order_by = order_by.clone();
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let channel = channel.clone();
+                let channel = channel_provider.get(context);
                 let filter = filter.clone();
                 let order_by = order_by.clone();
                 let token = token.clone();
@@ -182,11 +117,12 @@ impl TestReportService {
 
     pub async fn list_test_steps(
         &self,
+        context: &RequestContext<RoleServer>,
         filter: String,
         order_by: Option<String>,
         limit: Option<u32>,
     ) -> Result<common::Page<TestStep>> {
-        let filter = normalize_enum_filter(&filter);
+        let filter = Self::normalize_enum_filter(&filter);
         let (page_size, record_limit) = common::paging(limit);
         let order_by = order_by.unwrap_or_default();
         let mut page_token = String::new();
@@ -194,13 +130,13 @@ impl TestReportService {
         let mut has_more = false;
 
         loop {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let filter = filter.clone();
             let order_by = order_by.clone();
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let channel = channel.clone();
+                let channel = channel_provider.get(context);
                 let filter = filter.clone();
                 let order_by = order_by.clone();
                 let token = token.clone();
@@ -249,11 +185,12 @@ impl TestReportService {
 
     pub async fn list_test_measurements(
         &self,
+        context: &RequestContext<RoleServer>,
         filter: String,
         order_by: Option<String>,
         limit: Option<u32>,
     ) -> Result<common::Page<TestMeasurement>> {
-        let filter = normalize_enum_filter(&filter);
+        let filter = Self::normalize_enum_filter(&filter);
         let (page_size, record_limit) = common::paging(limit);
         let order_by = order_by.unwrap_or_default();
         let mut page_token = String::new();
@@ -261,13 +198,13 @@ impl TestReportService {
         let mut has_more = false;
 
         loop {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let filter = filter.clone();
             let order_by = order_by.clone();
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let channel = channel.clone();
+                let channel = channel_provider.get(context);
                 let filter = filter.clone();
                 let order_by = order_by.clone();
                 let token = token.clone();
@@ -314,11 +251,15 @@ impl TestReportService {
         })
     }
 
-    pub async fn count_test_steps(&self, filter: String) -> Result<i64> {
-        let filter = normalize_enum_filter(&filter);
-        let channel = self.channel.clone();
+    pub async fn count_test_steps(
+        &self,
+        context: &RequestContext<RoleServer>,
+        filter: String,
+    ) -> Result<i64> {
+        let filter = Self::normalize_enum_filter(&filter);
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let filter = filter.clone();
             async move {
                 let mut client = TestReportServiceClient::new(channel);
@@ -334,11 +275,15 @@ impl TestReportService {
         Ok(resp.count)
     }
 
-    pub async fn count_test_measurements(&self, filter: String) -> Result<i64> {
-        let filter = normalize_enum_filter(&filter);
-        let channel = self.channel.clone();
+    pub async fn count_test_measurements(
+        &self,
+        context: &RequestContext<RoleServer>,
+        filter: String,
+    ) -> Result<i64> {
+        let filter = Self::normalize_enum_filter(&filter);
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let filter = filter.clone();
             async move {
                 let mut client = TestReportServiceClient::new(channel);
@@ -360,12 +305,16 @@ impl TestReportService {
     /// These RPCs are not transactional. On a mid-sequence failure the report (and any steps
     /// already created) remain; the returned error names the created `test_report_id` so the
     /// caller can inspect or clean up.
-    pub async fn create_test_report(&self, report: BuiltReport) -> Result<CreatedReport> {
+    pub async fn create_test_report(
+        &self,
+        context: &RequestContext<RoleServer>,
+        report: BuiltReport,
+    ) -> Result<CreatedReport> {
         let BuiltReport { request, steps } = report;
 
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         let report_resp = once(move || async move {
-            let mut client = TestReportServiceClient::new(channel);
+            let mut client = TestReportServiceClient::new(channel_provider.get(context));
             client
                 .create_test_report(request)
                 .await
@@ -400,11 +349,11 @@ impl TestReportService {
                 None => String::new(),
             };
 
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let report_id = test_report_id.clone();
             let path = step_path.clone();
             let step_resp = once(move || async move {
-                let mut client = TestReportServiceClient::new(channel);
+                let mut client = TestReportServiceClient::new(channel_provider.get(context));
                 client
                     .create_test_step(CreateTestStepRequest {
                         test_step: Some(step),
@@ -437,11 +386,11 @@ impl TestReportService {
         let measurements_created = if measurements.is_empty() {
             0
         } else {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let report_id = test_report_id.clone();
             let count = measurements.len();
             let resp = once(move || async move {
-                let mut client = TestReportServiceClient::new(channel);
+                let mut client = TestReportServiceClient::new(channel_provider.get(context));
                 client
                     .create_test_measurements(CreateTestMeasurementsRequest {
                         test_measurements: measurements,
@@ -471,6 +420,7 @@ impl TestReportService {
     /// (surfaced as `INVALID_PARAMS`/`RESOURCE_NOT_FOUND`). Returns the count created.
     pub async fn append_test_measurements(
         &self,
+        context: &RequestContext<RoleServer>,
         test_report_id: String,
         test_step_id: String,
         mut measurements: Vec<TestMeasurement>,
@@ -480,9 +430,9 @@ impl TestReportService {
             measurement.test_step_id = test_step_id.clone();
         }
 
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = once(move || async move {
-            let mut client = TestReportServiceClient::new(channel);
+            let mut client = TestReportServiceClient::new(channel_provider.get(context));
             client
                 .create_test_measurements(CreateTestMeasurementsRequest {
                     test_measurements: measurements,
@@ -494,5 +444,76 @@ impl TestReportService {
         .context("failed to append test measurements")?;
 
         Ok(resp.measurements_created_count as usize)
+    }
+
+    /// Rewrite canonical enum names inside a CEL filter to the short form the backend accepts.
+    ///
+    /// The backend's filter evaluator matches enum values by their short, lowercase name
+    /// (`status == "failed"`), but every list/count response and tool description uses the canonical
+    /// proto name (`TEST_STATUS_FAILED`). A caller who copies a value out of a result and filters on
+    /// it would otherwise hit an opaque backend error. Rewriting here lets the documented canonical
+    /// form work without changing what the agent is told to send.
+    ///
+    /// This is a client-side shim. The fix belongs in the backend evaluator (accept the canonical
+    /// name directly); remove this once that ships.
+    ///
+    /// Only the contents of double-quoted string literals are touched, so field names and operators
+    /// are left intact. A literal is rewritten only when it is a prefix followed by a non-empty
+    /// uppercase/underscore/digit suffix, which keeps unrelated string values (e.g. metadata) safe.
+    fn normalize_enum_filter(filter: &str) -> String {
+        let mut out = String::with_capacity(filter.len());
+        let mut chars = filter.chars();
+
+        while let Some(c) = chars.next() {
+            if c != '"' {
+                out.push(c);
+                continue;
+            }
+
+            // Opening quote: collect the literal's raw contents, preserving escape sequences, up to
+            // the closing quote.
+            out.push('"');
+            let mut content = String::new();
+            let mut closed = false;
+            while let Some(ch) = chars.next() {
+                match ch {
+                    '\\' => {
+                        content.push(ch);
+                        if let Some(escaped) = chars.next() {
+                            content.push(escaped);
+                        }
+                    }
+                    '"' => {
+                        closed = true;
+                        break;
+                    }
+                    _ => content.push(ch),
+                }
+            }
+
+            out.push_str(&Self::shorten_enum_value(&content));
+            if closed {
+                out.push('"');
+            }
+        }
+
+        out
+    }
+
+    /// Map a single canonical enum value to its short form, borrowing the input unchanged when it is
+    /// not a recognized enum value.
+    fn shorten_enum_value(content: &str) -> Cow<'_, str> {
+        for prefix in ENUM_VALUE_PREFIXES {
+            if let Some(rest) = content.strip_prefix(prefix) {
+                let is_enum_suffix = !rest.is_empty()
+                    && rest
+                        .bytes()
+                        .all(|b| b.is_ascii_uppercase() || b == b'_' || b.is_ascii_digit());
+                if is_enum_suffix {
+                    return Cow::Owned(rest.to_ascii_lowercase());
+                }
+            }
+        }
+        Cow::Borrowed(content)
     }
 }

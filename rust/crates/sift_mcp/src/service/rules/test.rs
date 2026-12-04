@@ -28,7 +28,10 @@ async fn service_with_mock(mock: MockRuleServiceImpl) -> (RuleService, JoinHandl
     });
 
     (
-        RuleService::new(channel, crate::policy::RetryPolicy::default()),
+        RuleService::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
+            crate::policy::RetryPolicy::default(),
+        ),
         handle,
     )
 }
@@ -40,9 +43,17 @@ async fn update_rule(
     rule_id: &str,
     changes: RuleUpdate,
 ) -> anyhow::Result<(String, Vec<String>)> {
-    let pending = service.prepare_update(rule_id.to_string(), changes).await?;
+    let pending = service
+        .prepare_update(
+            &crate::test_util::request_context(),
+            rule_id.to_string(),
+            changes,
+        )
+        .await?;
     let detached = pending.detached_webhook_ids.clone();
-    let rule_id = service.save_update(pending).await?;
+    let rule_id = service
+        .save_update(&crate::test_util::request_context(), pending)
+        .await?;
     Ok((rule_id, detached))
 }
 
@@ -65,7 +76,12 @@ async fn list_rules_returns_single_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let rules = service
-        .list_rules("name == \"overtemp\"".to_string(), None, None)
+        .list_rules(
+            &crate::test_util::request_context(),
+            "name == \"overtemp\"".to_string(),
+            None,
+            None,
+        )
         .await
         .expect("list_rules failed")
         .items;
@@ -92,7 +108,12 @@ async fn list_rules_forwards_order_by() {
     let (service, _h) = service_with_mock(mock).await;
 
     let rules = service
-        .list_rules(String::new(), Some("created_date desc".to_string()), None)
+        .list_rules(
+            &crate::test_util::request_context(),
+            String::new(),
+            Some("created_date desc".to_string()),
+            None,
+        )
         .await
         .expect("list_rules failed")
         .items;
@@ -132,7 +153,12 @@ async fn list_rules_paginates_until_token_empty() {
     let (service, _h) = service_with_mock(mock).await;
 
     let rules = service
-        .list_rules(String::new(), None, None)
+        .list_rules(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_rules failed")
         .items;
@@ -165,7 +191,12 @@ async fn list_rules_respects_limit() {
     let (service, _h) = service_with_mock(mock).await;
 
     let rules = service
-        .list_rules(String::new(), None, Some(2))
+        .list_rules(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(2),
+        )
         .await
         .expect("list_rules failed")
         .items;
@@ -217,7 +248,12 @@ async fn list_rules_truncates_to_limit_across_pages() {
     let (service, _h) = service_with_mock(mock).await;
 
     let rules = service
-        .list_rules(String::new(), None, Some(3))
+        .list_rules(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(3),
+        )
         .await
         .expect("list_rules failed")
         .items;
@@ -239,7 +275,12 @@ async fn list_rules_breaks_on_empty_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let rules = service
-        .list_rules(String::new(), None, None)
+        .list_rules(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_rules failed")
         .items;
@@ -256,7 +297,12 @@ async fn list_rules_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .list_rules(String::new(), None, None)
+        .list_rules(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect_err("expected error");
 
@@ -283,6 +329,7 @@ async fn create_rule_forwards_definition_and_returns_id() {
 
     let rule_id = service
         .create_rule(
+            &crate::test_util::request_context(),
             UpdateRuleRequest {
                 name: "overtemp".into(),
                 description: "engine over temperature".into(),
@@ -394,7 +441,11 @@ async fn find_rule_looks_up_by_client_key() {
     let (service, _h) = service_with_mock(mock).await;
 
     let rule = service
-        .find_rule(String::new(), "ck-1".to_string())
+        .find_rule(
+            &crate::test_util::request_context(),
+            String::new(),
+            "ck-1".to_string(),
+        )
         .await
         .expect("find_rule failed");
 
@@ -420,7 +471,12 @@ async fn list_rule_versions_returns_single_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let versions = service
-        .list_rule_versions("rule-1".to_string(), String::new(), None)
+        .list_rule_versions(
+            &crate::test_util::request_context(),
+            "rule-1".to_string(),
+            String::new(),
+            None,
+        )
         .await
         .expect("list_rule_versions failed");
 
@@ -438,7 +494,11 @@ async fn archive_rule_forwards_rule_id() {
     let (service, _h) = service_with_mock(mock).await;
 
     service
-        .archive_rule("rule-1".to_string(), String::new())
+        .archive_rule(
+            &crate::test_util::request_context(),
+            "rule-1".to_string(),
+            String::new(),
+        )
         .await
         .expect("archive_rule failed");
 }
@@ -453,7 +513,11 @@ async fn unarchive_rule_forwards_client_key() {
     let (service, _h) = service_with_mock(mock).await;
 
     service
-        .unarchive_rule(String::new(), "ck-1".to_string())
+        .unarchive_rule(
+            &crate::test_util::request_context(),
+            String::new(),
+            "ck-1".to_string(),
+        )
         .await
         .expect("unarchive_rule failed");
 }
@@ -467,7 +531,11 @@ async fn create_rule_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .create_rule(UpdateRuleRequest::default(), Vec::new())
+        .create_rule(
+            &crate::test_util::request_context(),
+            UpdateRuleRequest::default(),
+            Vec::new(),
+        )
         .await
         .expect_err("expected error");
 
@@ -555,6 +623,7 @@ async fn create_rule_attaches_webhooks_beside_the_annotation() {
 
     let rule_id = service
         .create_rule(
+            &crate::test_util::request_context(),
             UpdateRuleRequest {
                 name: "overtemp".into(),
                 conditions: vec![UpdateConditionRequest {
@@ -724,10 +793,10 @@ fn has_webhook_action_finds_only_webhooks() {
         ..Default::default()
     };
 
-    assert!(!super::has_webhook_action(std::slice::from_ref(
+    assert!(!RuleService::has_webhook_action(std::slice::from_ref(
         &annotation
     )));
-    assert!(super::has_webhook_action(&[annotation, webhook]));
+    assert!(RuleService::has_webhook_action(&[annotation, webhook]));
 }
 
 /// `rule_with_webhook` plus a webhook action that has a type but no
@@ -826,6 +895,7 @@ async fn prepare_update_reports_current_webhooks_without_writing() {
 
     let pending = service
         .prepare_update(
+            &crate::test_util::request_context(),
             "rule-1".to_string(),
             RuleUpdate {
                 webhook_ids: Some(vec!["wh-new".into()]),
@@ -849,5 +919,5 @@ fn has_webhook_action_counts_a_type_with_no_configuration() {
         ..Default::default()
     };
 
-    assert!(super::has_webhook_action(&[typed_only]));
+    assert!(RuleService::has_webhook_action(&[typed_only]));
 }

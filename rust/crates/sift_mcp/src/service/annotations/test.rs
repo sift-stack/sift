@@ -17,7 +17,7 @@ use sift_rs::annotations::v1::{
 use tokio::{sync::Semaphore, task::JoinHandle};
 use tonic::{Response, Status, transport::Server};
 
-use super::{AnnotationService, fan_out_bounded};
+use super::AnnotationService;
 
 /// Stop the batch on anything but an item-local gRPC failure, as the tool's classifier does.
 fn classify(error: anyhow::Error) -> (anyhow::Error, bool) {
@@ -49,7 +49,10 @@ async fn service_with_mock(mock: MockAnnotationServiceImpl) -> (AnnotationServic
     });
 
     (
-        AnnotationService::new(channel, crate::policy::RetryPolicy::default()),
+        AnnotationService::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
+            crate::policy::RetryPolicy::default(),
+        ),
         handle,
     )
 }
@@ -65,20 +68,24 @@ async fn bounded_fan_out_limits_concurrency_and_preserves_order() {
     let max_for_task = Arc::clone(&max_active);
     let started_for_task = Arc::clone(&started);
     let gate_for_task = Arc::clone(&gate);
-    let task = tokio::spawn(fan_out_bounded((0..120).collect(), 50, move |item| {
-        let active = Arc::clone(&active_for_task);
-        let max_active = Arc::clone(&max_for_task);
-        let started = Arc::clone(&started_for_task);
-        let gate = Arc::clone(&gate_for_task);
-        async move {
-            let current = active.fetch_add(1, Ordering::SeqCst) + 1;
-            max_active.fetch_max(current, Ordering::SeqCst);
-            started.fetch_add(1, Ordering::SeqCst);
-            gate.acquire().await.unwrap().forget();
-            active.fetch_sub(1, Ordering::SeqCst);
-            item
-        }
-    }));
+    let task = tokio::spawn(AnnotationService::fan_out_bounded(
+        (0..120).collect(),
+        50,
+        move |item| {
+            let active = Arc::clone(&active_for_task);
+            let max_active = Arc::clone(&max_for_task);
+            let started = Arc::clone(&started_for_task);
+            let gate = Arc::clone(&gate_for_task);
+            async move {
+                let current = active.fetch_add(1, Ordering::SeqCst) + 1;
+                max_active.fetch_max(current, Ordering::SeqCst);
+                started.fetch_add(1, Ordering::SeqCst);
+                gate.acquire().await.unwrap().forget();
+                active.fetch_sub(1, Ordering::SeqCst);
+                item
+            }
+        },
+    ));
 
     tokio::time::timeout(Duration::from_secs(1), async {
         while started.load(Ordering::SeqCst) < 50 {
@@ -114,7 +121,13 @@ async fn list_annotations_returns_single_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let annotations = service
-        .list_annotations("name == \"liftoff\"".to_string(), None, None, None)
+        .list_annotations(
+            &crate::test_util::request_context(),
+            "name == \"liftoff\"".to_string(),
+            None,
+            None,
+            None,
+        )
         .await
         .expect("list_annotations failed")
         .items;
@@ -141,7 +154,13 @@ async fn list_annotations_forwards_organization_id() {
     let (service, _h) = service_with_mock(mock).await;
 
     let annotations = service
-        .list_annotations(String::new(), None, None, Some("org-123".to_string()))
+        .list_annotations(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+            Some("org-123".to_string()),
+        )
         .await
         .expect("list_annotations failed")
         .items;
@@ -181,7 +200,13 @@ async fn list_annotations_paginates_until_token_empty() {
     let (service, _h) = service_with_mock(mock).await;
 
     let annotations = service
-        .list_annotations(String::new(), None, None, None)
+        .list_annotations(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+            None,
+        )
         .await
         .expect("list_annotations failed")
         .items;
@@ -237,7 +262,13 @@ async fn list_annotations_truncates_to_limit_across_pages() {
     let (service, _h) = service_with_mock(mock).await;
 
     let annotations = service
-        .list_annotations(String::new(), None, Some(3), None)
+        .list_annotations(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(3),
+            None,
+        )
         .await
         .expect("list_annotations failed")
         .items;
@@ -258,7 +289,13 @@ async fn list_annotations_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .list_annotations(String::new(), None, None, None)
+        .list_annotations(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+            None,
+        )
         .await
         .expect_err("expected error");
 
@@ -293,6 +330,7 @@ async fn create_annotation_maps_fields() {
 
     let annotation = service
         .create_annotation(
+            &crate::test_util::request_context(),
             "review window".to_string(),
             None,
             1_000_000_000,
@@ -323,6 +361,7 @@ async fn create_annotation_propagates_grpc_error() {
 
     let err = service
         .create_annotation(
+            &crate::test_util::request_context(),
             "x".to_string(),
             None,
             1,
@@ -360,7 +399,7 @@ async fn archive_annotation_forwards_id() {
         });
     let (service, _h) = service_with_mock(mock).await;
     let annotation = service
-        .archive_annotation("ann1".into())
+        .archive_annotation(&crate::test_util::request_context(), "ann1".into())
         .await
         .expect("archive failed");
     assert_eq!(annotation.annotation_id, "ann1");
@@ -376,7 +415,7 @@ async fn archive_annotation_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let error = service
-        .archive_annotation("ann1".into())
+        .archive_annotation(&crate::test_util::request_context(), "ann1".into())
         .await
         .expect_err("expected archive error");
 
@@ -437,6 +476,7 @@ async fn update_annotations_only_archives_ids_whose_field_update_succeeded() {
         let (service, _h) = service_with_mock(mock).await;
         let outcome = service
             .update_annotations(
+                &crate::test_util::request_context(),
                 vec!["ann1".into(), "ann2".into(), "ann3".into()],
                 Some("renamed".into()),
                 None,
@@ -484,6 +524,7 @@ async fn archive_item_errors_do_not_stop_later_groups() {
         let (service, _h) = service_with_mock(mock).await;
         let outcome = service
             .update_annotations(
+                &crate::test_util::request_context(),
                 (0..51).map(|i| format!("ann{i}")).collect(),
                 None,
                 None,
@@ -516,6 +557,7 @@ async fn archive_backend_failure_stops_ids_not_yet_started() {
     let ids = (0..60).map(|i| format!("ann{i}")).collect::<Vec<_>>();
     let outcome = service
         .update_annotations(
+            &crate::test_util::request_context(),
             ids.clone(),
             None,
             None,
@@ -552,6 +594,7 @@ async fn update_annotations_collects_failures_and_continues() {
 
     let outcome = service
         .update_annotations(
+            &crate::test_util::request_context(),
             vec!["ann1".into(), "ann2".into(), "ann3".into()],
             Some("renamed".into()),
             None,
@@ -592,6 +635,7 @@ async fn update_annotations_stops_after_backend_wide_failure() {
 
     let outcome = service
         .update_annotations(
+            &crate::test_util::request_context(),
             annotation_ids.clone(),
             Some("renamed".into()),
             None,
@@ -638,6 +682,7 @@ async fn update_annotation_builds_mask_from_provided_fields() {
 
     let annotation = service
         .update_annotation(
+            &crate::test_util::request_context(),
             "ann1".to_string(),
             Some("renamed".to_string()),
             None,
@@ -665,6 +710,7 @@ async fn update_annotation_propagates_grpc_error() {
 
     let err = service
         .update_annotation(
+            &crate::test_util::request_context(),
             "ann1".to_string(),
             Some("x".to_string()),
             None,

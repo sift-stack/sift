@@ -7,6 +7,8 @@ mod test;
 
 pub type McpResult = Result<CallToolResult, rmcp::ErrorData>;
 
+const MAX_BACKEND_MESSAGE_CHARS: usize = 500;
+
 /// gRPC codes that warrant a "stopped — do not retry in this prompt" message
 /// to the agent. Classification follows AIP-194: only `Unavailable` is retried
 /// upstream by `with_retry`; every other variant here surfaces immediately.
@@ -100,19 +102,34 @@ impl Display for AgentSignal {
 }
 
 pub fn from_anyhow(error: anyhow::Error) -> rmcp::ErrorData {
+    tracing::warn!(
+        grpc_code = ?error.downcast_ref::<Status>().map(Status::code),
+        error = %format_args!("{error:#}"),
+        "tool call failed"
+    );
+
     if let Some(status) = error.downcast_ref::<Status>()
         && let Ok(signal) = AgentSignal::try_from(status.code())
     {
         let reason = format!("{signal:?}");
         let guidance = signal.to_string();
+        let mut data = serde_json::json!({
+            "status": "stopped",
+            "reason": reason,
+            "guidance": guidance,
+        });
+        let message = match backend_message(status) {
+            Some(backend_message) => {
+                let message = format!("{guidance} Backend message: {backend_message}");
+                data["backend_message"] = backend_message.into();
+                message
+            }
+            None => guidance,
+        };
         return rmcp::ErrorData {
             code: ErrorCode::INTERNAL_ERROR,
-            message: guidance.clone().into(),
-            data: Some(serde_json::json!({
-                "status": "stopped",
-                "reason": reason,
-                "guidance": guidance,
-            })),
+            message: message.into(),
+            data: Some(data),
         };
     }
 
@@ -132,6 +149,19 @@ pub fn from_anyhow(error: anyhow::Error) -> rmcp::ErrorData {
         message: message.into(),
         data,
     }
+}
+
+fn backend_message(status: &Status) -> Option<String> {
+    let message = status.message().trim();
+    if message.is_empty() {
+        return None;
+    }
+    Some(
+        match message.char_indices().nth(MAX_BACKEND_MESSAGE_CHARS) {
+            Some((end, _)) => format!("{}…", &message[..end]),
+            None => message.to_string(),
+        },
+    )
 }
 
 fn from_grpc_code(code: Code) -> ErrorCode {

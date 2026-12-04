@@ -1,9 +1,19 @@
-use std::{error::Error, fmt};
+use rmcp::{RoleServer, service::RequestContext};
+use std::{error::Error, fmt, sync::Arc};
 use tonic::{
     body::Body,
     codegen::{Body as HttpBody, Bytes, StdError, http},
 };
 use tower::{Service, ServiceExt, util::BoxCloneSyncService};
+
+/// Supplies the gRPC channel a service sends a request on, for example from a channel pool. A
+/// service asks for a channel on every RPC attempt, so a retry may go out on a different one.
+pub trait GrpcChannelProvider: Send + Sync + 'static {
+    /// `context` is the context of the tool call the request belongs to. Over HTTP it carries the
+    /// request's `http::request::Parts` in its extensions, so an implementation can choose or
+    /// build a channel for the caller.
+    fn get(&self, context: &RequestContext<RoleServer>) -> GrpcChannel;
+}
 
 /// The gRPC transport every service in this crate sends requests through.
 ///
@@ -28,6 +38,30 @@ where
             .map_response(|response| response.map(Body::new))
             .map_err(|error| GrpcChannelError(error.into())),
     )
+}
+
+/// A [GrpcChannelProvider] that hands out clones of one channel and ignores the context. This is
+/// the provider for a caller with a single connection, such as the local server.
+#[derive(Clone)]
+pub struct SimpleGrpcChannelProvider {
+    channel: GrpcChannel,
+}
+
+impl SimpleGrpcChannelProvider {
+    pub fn new(channel: GrpcChannel) -> Self {
+        Self { channel }
+    }
+
+    /// Wraps `channel` in the shared form the services and servers take.
+    pub fn shared(channel: GrpcChannel) -> Arc<dyn GrpcChannelProvider> {
+        Arc::new(Self::new(channel))
+    }
+}
+
+impl GrpcChannelProvider for SimpleGrpcChannelProvider {
+    fn get(&self, _context: &RequestContext<RoleServer>) -> GrpcChannel {
+        self.channel.clone()
+    }
 }
 
 /// The transport error of a [GrpcChannel].

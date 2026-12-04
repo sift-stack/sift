@@ -1,9 +1,10 @@
-use crate::grpc::GrpcChannel;
+use crate::grpc::GrpcChannelProvider;
 use crate::policy::{RetryPolicy, once, with_retry};
 use crate::service::common;
 use anyhow::{Context, Result, anyhow};
 use futures::{StreamExt, stream};
 use pbjson_types::{FieldMask, Timestamp};
+use rmcp::{RoleServer, service::RequestContext};
 use sift_rs::{
     annotations::v1::{
         Annotation, AnnotationLinkedChannel, AnnotationState, AnnotationType,
@@ -13,11 +14,18 @@ use sift_rs::{
     },
     metadata::v1::MetadataValue,
 };
+use std::sync::Arc;
 
 #[cfg(test)]
 mod test;
 
 const MAX_CONCURRENT_ANNOTATION_UPDATES: usize = 50;
+
+#[derive(Clone)]
+pub struct AnnotationService {
+    channel_provider: Arc<dyn GrpcChannelProvider>,
+    policy: RetryPolicy,
+}
 
 #[derive(Debug)]
 pub struct AnnotationUpdateFailure<E> {
@@ -35,55 +43,17 @@ pub struct UpdateAnnotationsResult<E> {
     pub not_attempted: Vec<String>,
 }
 
-async fn fan_out_bounded<T, R, F, Fut>(items: Vec<T>, concurrency: usize, mut op: F) -> Vec<R>
-where
-    F: FnMut(T) -> Fut,
-    Fut: Future<Output = R>,
-{
-    let mut results = stream::iter(items.into_iter().enumerate())
-        .map(|(index, item)| {
-            let future = op(item);
-            async move { (index, future.await) }
-        })
-        .buffer_unordered(concurrency)
-        .collect::<Vec<_>>()
-        .await;
-    results.sort_unstable_by_key(|(index, _)| *index);
-    results.into_iter().map(|(_, result)| result).collect()
-}
-
-/// Build a protobuf `Timestamp` from Unix nanoseconds via the shared helper.
-fn timestamp_from_unix_nanos(nanos: i64) -> Timestamp {
-    let (seconds, nanos) = common::unix_nanos_to_secs_and_subsec_nanos(nanos);
-    Timestamp { seconds, nanos }
-}
-
-/// Map a list of channel ids to plain `AnnotationLinkedChannel` entries. Only the
-/// raw-channel variant is supported here; bit-field and calculated-channel links
-/// are out of scope for the MCP surface.
-fn linked_channels(ids: Vec<String>) -> Vec<AnnotationLinkedChannel> {
-    ids.into_iter()
-        .map(|channel_id| AnnotationLinkedChannel {
-            r#type: Some(annotation_linked_channel::Type::Channel(
-                sift_rs::annotations::v1::AnnotationLinkedChannelsChannel { channel_id },
-            )),
-        })
-        .collect()
-}
-
-#[derive(Clone)]
-pub struct AnnotationService {
-    channel: GrpcChannel,
-    policy: RetryPolicy,
-}
-
 impl AnnotationService {
-    pub fn new(channel: GrpcChannel, policy: RetryPolicy) -> Self {
-        Self { channel, policy }
+    pub fn new(channel_provider: Arc<dyn GrpcChannelProvider>, policy: RetryPolicy) -> Self {
+        Self {
+            channel_provider,
+            policy,
+        }
     }
 
     pub async fn list_annotations(
         &self,
+        context: &RequestContext<RoleServer>,
         filter: String,
         order_by: Option<String>,
         limit: Option<u32>,
@@ -99,14 +69,14 @@ impl AnnotationService {
         let organization_id = organization_id.unwrap_or_default();
 
         loop {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let filter = filter.clone();
             let order_by = order_by.clone();
             let organization_id = organization_id.clone();
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let channel = channel.clone();
+                let channel = channel_provider.get(context);
                 let filter = filter.clone();
                 let order_by = order_by.clone();
                 let organization_id = organization_id.clone();
@@ -160,6 +130,7 @@ impl AnnotationService {
     #[allow(clippy::too_many_arguments)]
     pub async fn create_annotation(
         &self,
+        context: &RequestContext<RoleServer>,
         name: String,
         description: Option<String>,
         start_time_unix_nanos: i64,
@@ -177,10 +148,10 @@ impl AnnotationService {
         let request = CreateAnnotationRequest {
             name,
             description: description.unwrap_or_default(),
-            start_time: Some(timestamp_from_unix_nanos(start_time_unix_nanos)),
-            end_time: Some(timestamp_from_unix_nanos(end_time_unix_nanos)),
+            start_time: Some(Self::timestamp_from_unix_nanos(start_time_unix_nanos)),
+            end_time: Some(Self::timestamp_from_unix_nanos(end_time_unix_nanos)),
             assets: assets.unwrap_or_default(),
-            linked_channels: linked_channels(linked_channel_ids.unwrap_or_default()),
+            linked_channels: Self::linked_channels(linked_channel_ids.unwrap_or_default()),
             tags: tags.unwrap_or_default(),
             run_id,
             assign_to_user_id,
@@ -193,9 +164,9 @@ impl AnnotationService {
             metadata: metadata.unwrap_or_default(),
         };
 
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = once(move || async move {
-            let mut client = AnnotationServiceClient::new(channel);
+            let mut client = AnnotationServiceClient::new(channel_provider.get(context));
             client
                 .create_annotation(request)
                 .await
@@ -208,10 +179,14 @@ impl AnnotationService {
             .ok_or_else(|| anyhow!("create_annotation response missing annotation"))
     }
 
-    pub async fn archive_annotation(&self, annotation_id: String) -> Result<Annotation> {
-        let channel = self.channel.clone();
+    pub async fn archive_annotation(
+        &self,
+        context: &RequestContext<RoleServer>,
+        annotation_id: String,
+    ) -> Result<Annotation> {
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let annotation_id = annotation_id.clone();
             async move {
                 let mut client = AnnotationServiceClient::new(channel);
@@ -233,6 +208,7 @@ impl AnnotationService {
     #[allow(clippy::too_many_arguments)]
     pub async fn update_annotations<E>(
         &self,
+        context: &RequestContext<RoleServer>,
         annotation_ids: Vec<String>,
         name: Option<String>,
         description: Option<String>,
@@ -261,7 +237,7 @@ impl AnnotationService {
         let mut not_attempted = Vec::new();
 
         for chunk in annotation_ids.chunks(MAX_CONCURRENT_ANNOTATION_UPDATES) {
-            let updates = fan_out_bounded(
+            let updates = Self::fan_out_bounded(
                 chunk.to_vec(),
                 MAX_CONCURRENT_ANNOTATION_UPDATES,
                 |annotation_id| {
@@ -278,6 +254,7 @@ impl AnnotationService {
                                 Some(
                                     service
                                         .update_annotation(
+                                            context,
                                             annotation_id.clone(),
                                             name,
                                             description,
@@ -296,10 +273,14 @@ impl AnnotationService {
                             };
                             match is_archived {
                                 Some(true) => {
-                                    service.archive_annotation(annotation_id.clone()).await
+                                    service
+                                        .archive_annotation(context, annotation_id.clone())
+                                        .await
                                 }
                                 Some(false) => {
-                                    service.unarchive_annotation(annotation_id.clone()).await
+                                    service
+                                        .unarchive_annotation(context, annotation_id.clone())
+                                        .await
                                 }
                                 None => annotation.context("no annotation changes requested"),
                             }
@@ -353,6 +334,7 @@ impl AnnotationService {
     #[allow(clippy::too_many_arguments)]
     pub async fn update_annotation(
         &self,
+        context: &RequestContext<RoleServer>,
         annotation_id: String,
         name: Option<String>,
         description: Option<String>,
@@ -379,11 +361,11 @@ impl AnnotationService {
             paths.push("description".to_string());
         }
         if let Some(v) = start_time_unix_nanos {
-            annotation.start_time = Some(timestamp_from_unix_nanos(v));
+            annotation.start_time = Some(Self::timestamp_from_unix_nanos(v));
             paths.push("start_time".to_string());
         }
         if let Some(v) = end_time_unix_nanos {
-            annotation.end_time = Some(timestamp_from_unix_nanos(v));
+            annotation.end_time = Some(Self::timestamp_from_unix_nanos(v));
             paths.push("end_time".to_string());
         }
         if let Some(v) = assigned_to_user_id {
@@ -399,16 +381,16 @@ impl AnnotationService {
             paths.push("tags".to_string());
         }
         if let Some(v) = linked_channel_ids {
-            annotation.linked_channels = linked_channels(v);
+            annotation.linked_channels = Self::linked_channels(v);
             paths.push("linked_channels".to_string());
         }
         if let Some(v) = metadata {
             annotation.metadata = v;
             paths.push("metadata".to_string());
         }
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let annotation = annotation.clone();
             let paths = paths.clone();
             async move {
@@ -429,10 +411,14 @@ impl AnnotationService {
             .ok_or_else(|| anyhow!("update_annotation response missing annotation"))
     }
 
-    pub async fn unarchive_annotation(&self, annotation_id: String) -> Result<Annotation> {
-        let channel = self.channel.clone();
+    pub async fn unarchive_annotation(
+        &self,
+        context: &RequestContext<RoleServer>,
+        annotation_id: String,
+    ) -> Result<Annotation> {
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let annotation_id = annotation_id.clone();
             async move {
                 let mut client = AnnotationServiceClient::new(channel);
@@ -447,5 +433,41 @@ impl AnnotationService {
 
         resp.annotation
             .ok_or_else(|| anyhow!("unarchive_annotation response missing annotation"))
+    }
+
+    async fn fan_out_bounded<T, R, F, Fut>(items: Vec<T>, concurrency: usize, mut op: F) -> Vec<R>
+    where
+        F: FnMut(T) -> Fut,
+        Fut: Future<Output = R>,
+    {
+        let mut results = stream::iter(items.into_iter().enumerate())
+            .map(|(index, item)| {
+                let future = op(item);
+                async move { (index, future.await) }
+            })
+            .buffer_unordered(concurrency)
+            .collect::<Vec<_>>()
+            .await;
+        results.sort_unstable_by_key(|(index, _)| *index);
+        results.into_iter().map(|(_, result)| result).collect()
+    }
+
+    /// Build a protobuf `Timestamp` from Unix nanoseconds via the shared helper.
+    fn timestamp_from_unix_nanos(nanos: i64) -> Timestamp {
+        let (seconds, nanos) = common::unix_nanos_to_secs_and_subsec_nanos(nanos);
+        Timestamp { seconds, nanos }
+    }
+
+    /// Map a list of channel ids to plain `AnnotationLinkedChannel` entries. Only the
+    /// raw-channel variant is supported here; bit-field and calculated-channel links
+    /// are out of scope for the MCP surface.
+    fn linked_channels(ids: Vec<String>) -> Vec<AnnotationLinkedChannel> {
+        ids.into_iter()
+            .map(|channel_id| AnnotationLinkedChannel {
+                r#type: Some(annotation_linked_channel::Type::Channel(
+                    sift_rs::annotations::v1::AnnotationLinkedChannelsChannel { channel_id },
+                )),
+            })
+            .collect()
     }
 }
