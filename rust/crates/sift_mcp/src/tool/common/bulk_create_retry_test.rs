@@ -8,10 +8,26 @@ use rmcp::handler::server::wrapper::Parameters;
 use serde_json::json;
 use tonic::{Response, Status, transport::Server};
 
-use crate::{server::SiftMcpServer, tool::common::test_support::structured};
+use crate::{
+    server::{SiftMcpCore, SiftMcpLocalServer},
+    tool::common::test_support::structured,
+};
+
+fn core_server(channel: crate::GrpcChannel) -> SiftMcpCore {
+    SiftMcpCore::new(
+        crate::SimpleGrpcChannelProvider::shared(channel),
+        "https://app.test.local".into(),
+        true,
+        false,
+    )
+}
+
+fn local_server(channel: crate::GrpcChannel) -> SiftMcpLocalServer {
+    SiftMcpLocalServer::new(channel, "https://app.test.local".into(), true, false)
+}
 
 macro_rules! check_retry_isolation {
-    ($name:ident, $mock:path, $service:path, $expect:ident, $tool:ident, $item:expr) => {
+    ($server:ident, $name:ident, $mock:path, $service:path, $expect:ident, $tool:ident, $item:expr) => {
         #[tokio::test]
         async fn $name() {
             use $mock as Mock;
@@ -33,7 +49,7 @@ macro_rules! check_retry_isolation {
                     .await
                     .unwrap();
             });
-            let server = SiftMcpServer::new(channel, "https://app.test.local".into(), true, false);
+            let server = $server(channel);
             let item = $item;
             let mut input = json!({
                 "items": [item.clone(), item.clone()],
@@ -47,13 +63,13 @@ macro_rules! check_retry_isolation {
             let mut invalid = input.clone();
             invalid["items"] = json!([item.clone(), unknown_item]);
             let params = serde_json::from_value(invalid).unwrap();
-            let error = server.$tool(Parameters(params)).await.unwrap_err();
+            let error = server.$tool(crate::test_util::request_context(), Parameters(params)).await.unwrap_err();
             assert!(error.message.contains("item 1"), "{}", error.message);
             assert!(error.message.contains("unexpected_parameter"));
             assert_eq!(calls.load(Ordering::SeqCst), 0);
 
             let params = serde_json::from_value(input.clone()).unwrap();
-            let body = structured(server.$tool(Parameters(params)).await.unwrap());
+            let body = structured(server.$tool(crate::test_util::request_context(), Parameters(params)).await.unwrap());
             assert_eq!(calls.load(Ordering::SeqCst), 1);
             assert_eq!(body["created_count"], 0);
             assert_eq!(body["failures"][0]["outcome_unknown"], true);
@@ -63,7 +79,7 @@ macro_rules! check_retry_isolation {
             single["items"] = json!([item]);
             single["selected_indices"] = json!([0]);
             let params = serde_json::from_value(single).unwrap();
-            let body = structured(server.$tool(Parameters(params)).await.unwrap());
+            let body = structured(server.$tool(crate::test_util::request_context(), Parameters(params)).await.unwrap());
             assert_eq!(
                 body["failures"][0]["error"]["data"]["reason"],
                 "BackendUnreachable"
@@ -76,6 +92,7 @@ macro_rules! check_retry_isolation {
 }
 
 check_retry_isolation!(
+    core_server,
     annotations_create_once_per_item,
     crate::test_util::mock::annotations::v1::MockAnnotationServiceImpl,
     sift_rs::annotations::v1::annotation_service_server::AnnotationServiceServer,
@@ -85,6 +102,7 @@ check_retry_isolation!(
         "end_time_unix_nanos":2_000_000_000_i64, "annotation_type":"data_review"})
 );
 check_retry_isolation!(
+    core_server,
     rules_create_once_per_item,
     crate::test_util::mock::rules::v1::MockRuleServiceImpl,
     sift_rs::rules::v1::rule_service_server::RuleServiceServer,
@@ -93,6 +111,7 @@ check_retry_isolation!(
     json!({"rule_json":json!({"name":"rule", "description":"", "conditions":[{"expression":{},"actions":[]}]}).to_string()})
 );
 check_retry_isolation!(
+    core_server,
     calculated_channels_create_once_per_item,
     crate::test_util::mock::calculated_channels::v2::MockCalculatedChannelServiceImpl,
     sift_rs::calculated_channels::v2::calculated_channel_service_server::CalculatedChannelServiceServer,
@@ -101,6 +120,7 @@ check_retry_isolation!(
     json!({"name":"channel", "expression":"1", "expression_channel_references_json":"[]", "all_assets":true})
 );
 check_retry_isolation!(
+    core_server,
     user_defined_functions_create_once_per_item,
     crate::test_util::mock::user_defined_functions::v1::MockUserDefinedFunctionServiceImpl,
     sift_rs::user_defined_functions::v1::user_defined_function_service_server::UserDefinedFunctionServiceServer,
@@ -109,6 +129,7 @@ check_retry_isolation!(
     json!({"name":"function", "expression":"1", "function_inputs_json":"[]"})
 );
 check_retry_isolation!(
+    core_server,
     reports_create_once_per_item,
     crate::test_util::mock::rule_evaluation::v1::MockRuleEvaluationServiceImpl,
     sift_rs::rule_evaluation::v1::rule_evaluation_service_server::RuleEvaluationServiceServer,
@@ -117,6 +138,7 @@ check_retry_isolation!(
     json!({"name":"report", "run_id":"run-1", "rule_ids":["rule-1"]})
 );
 check_retry_isolation!(
+    core_server,
     report_templates_create_once_per_item,
     crate::test_util::mock::report_templates::v1::MockReportTemplateServiceImpl,
     sift_rs::report_templates::v1::report_template_service_server::ReportTemplateServiceServer,
@@ -125,6 +147,7 @@ check_retry_isolation!(
     json!({"name":"template", "rule_ids":["rule-1"]})
 );
 check_retry_isolation!(
+    core_server,
     test_reports_create_once_per_item,
     crate::test_util::mock::test_reports::v1::MockTestReportServiceImpl,
     sift_rs::test_reports::v1::test_report_service_server::TestReportServiceServer,
@@ -133,6 +156,7 @@ check_retry_isolation!(
     json!({"report_json":json!({"name":"report", "test_system_name":"system", "test_case":"case"}).to_string()})
 );
 check_retry_isolation!(
+    local_server,
     artifacts_create_once_per_item,
     crate::test_util::mock::artifacts::v1::MockArtifactServiceImpl,
     sift_rs::artifacts::v1::artifact_service_server::ArtifactServiceServer,
@@ -197,7 +221,12 @@ async fn reports_retry_get_after_create() {
             .await
             .unwrap();
     });
-    let server = SiftMcpServer::new(channel, "https://app.test.local".into(), true, false);
+    let server = SiftMcpCore::new(
+        crate::SimpleGrpcChannelProvider::shared(channel),
+        "https://app.test.local".into(),
+        true,
+        false,
+    );
     let params = serde_json::from_value(json!({
         "items": [
             {"name":"first", "run_id":"run-1", "rule_ids":["rule-1"]},
@@ -206,7 +235,12 @@ async fn reports_retry_get_after_create() {
         "selected_indices": [0, 1]
     }))
     .unwrap();
-    let body = structured(server.create_report(Parameters(params)).await.unwrap());
+    let body = structured(
+        server
+            .create_report(crate::test_util::request_context(), Parameters(params))
+            .await
+            .unwrap(),
+    );
     assert_eq!(body["created_count"], 2);
     assert_eq!(get_calls.load(Ordering::SeqCst), 3);
     assert_eq!(evaluate_calls.load(Ordering::SeqCst), 2);

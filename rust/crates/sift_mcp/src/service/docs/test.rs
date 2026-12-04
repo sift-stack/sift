@@ -20,7 +20,13 @@ async fn service_with_mock(mock: MockDocsServiceImpl) -> (DocsService, JoinHandl
             .unwrap();
     });
 
-    (DocsService::new(channel, RetryPolicy::default()), handle)
+    (
+        DocsService::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
+            RetryPolicy::default(),
+        ),
+        handle,
+    )
 }
 
 #[tokio::test]
@@ -45,7 +51,11 @@ async fn search_docs_returns_hits() {
     let (service, _h) = service_with_mock(mock).await;
 
     let resp = service
-        .search_docs("asset channels".into(), Some(5))
+        .search_docs(
+            &crate::test_util::request_context(),
+            "asset channels".into(),
+            Some(5),
+        )
         .await
         .expect("search_docs failed");
 
@@ -68,7 +78,11 @@ async fn search_docs_forwards_max_results() {
 
     let (service, _h) = service_with_mock(mock).await;
     service
-        .search_docs("anything".into(), Some(5))
+        .search_docs(
+            &crate::test_util::request_context(),
+            "anything".into(),
+            Some(5),
+        )
         .await
         .expect("search_docs failed");
 }
@@ -97,6 +111,7 @@ async fn read_doc_returns_page_and_forwards_offset_limit() {
 
     let resp = service
         .read_doc(
+            &crate::test_util::request_context(),
             "documentation/ingest/asset-channels.mdx".into(),
             Some(10),
             Some(50),
@@ -118,7 +133,7 @@ async fn search_docs_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .search_docs(String::new(), None)
+        .search_docs(&crate::test_util::request_context(), String::new(), None)
         .await
         .expect_err("expected error");
 
@@ -134,7 +149,12 @@ async fn read_doc_propagates_not_found() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .read_doc("missing".into(), None, None)
+        .read_doc(
+            &crate::test_util::request_context(),
+            "missing".into(),
+            None,
+            None,
+        )
         .await
         .expect_err("expected error");
 

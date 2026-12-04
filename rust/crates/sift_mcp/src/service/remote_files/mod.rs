@@ -6,6 +6,9 @@ use reqwest::header::USER_AGENT;
 
 use crate::ClientName;
 
+#[cfg(test)]
+mod test;
+
 const UPLOAD_PATH: &str = "/api/v0/remote-files/upload";
 /// Client-side cap on one uploaded file. The server allows more, but an
 /// artifact version larger than this is almost certainly a mistake (raw data
@@ -21,26 +24,6 @@ const FALLBACK_MIME: &str = "application/octet-stream";
 /// looser than the interactive-call default.
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
-/// REST endpoint and credential for calls the gRPC surface does not offer.
-/// Today that is one thing: the multipart remote-file upload that gives an
-/// artifact version its bytes.
-#[derive(Clone)]
-pub struct RestConfig {
-    pub rest_uri: String,
-    pub api_key: String,
-    pub client_name: ClientName,
-}
-
-impl RestConfig {
-    pub fn new(rest_uri: String, api_key: String) -> Self {
-        Self {
-            rest_uri,
-            api_key,
-            client_name: ClientName::default(),
-        }
-    }
-}
-
 /// Uploads local files to the remote-files store over the REST multipart
 /// endpoint, attaching each to one entity (for artifacts: entity type
 /// `artifact_versions`, entity id = the version's id).
@@ -50,6 +33,16 @@ pub struct RemoteFileUploader {
     endpoint: String,
     api_key: String,
     user_agent: String,
+}
+
+/// REST endpoint and credential for calls the gRPC surface does not offer.
+/// Today that is one thing: the multipart remote-file upload that gives an
+/// artifact version its bytes.
+#[derive(Clone)]
+pub struct RestConfig {
+    pub rest_uri: String,
+    pub api_key: String,
+    pub client_name: ClientName,
 }
 
 impl RemoteFileUploader {
@@ -72,7 +65,7 @@ impl RemoteFileUploader {
         artifact_version_id: &str,
         path: &Path,
     ) -> Result<()> {
-        let file_name = validate_upload_path(path).await?;
+        let file_name = Self::validate_upload_path(path).await?;
 
         let file = tokio::fs::File::open(path)
             .await
@@ -83,7 +76,7 @@ impl RemoteFileUploader {
             .with_context(|| format!("failed to stat `{}`", path.display()))?
             .len();
 
-        let mime_type = mime_type_for(&file_name);
+        let mime_type = Self::mime_type_for(&file_name);
         let part = reqwest::multipart::Part::stream_with_length(reqwest::Body::from(file), size)
             .file_name(file_name)
             .mime_str(&mime_type)
@@ -113,48 +106,55 @@ impl RemoteFileUploader {
         }
         Ok(())
     }
+
+    /// Mime type to declare for a file name, from its extension. Unknown or
+    /// missing extensions get [`FALLBACK_MIME`] rather than an empty type.
+    pub fn mime_type_for(file_name: &str) -> String {
+        mime_guess::from_path(file_name)
+            .first_raw()
+            .unwrap_or(FALLBACK_MIME)
+            .to_owned()
+    }
+
+    /// Checks the path points at a regular, non-empty-named, size-capped file and
+    /// returns its file name.
+    async fn validate_upload_path(path: &Path) -> Result<String> {
+        let metadata = tokio::fs::metadata(path)
+            .await
+            .with_context(|| format!("`{}` does not exist or is not readable", path.display()))?;
+        if !metadata.is_file() {
+            bail!("`{}` is not a regular file", path.display());
+        }
+        if metadata.len() == 0 {
+            bail!("`{}` is empty; artifacts need content", path.display());
+        }
+        if metadata.len() > MAX_UPLOAD_BYTES {
+            bail!(
+                "`{}` is {} bytes, above the {} byte artifact limit",
+                path.display(),
+                metadata.len(),
+                MAX_UPLOAD_BYTES
+            );
+        }
+        let file_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+            .filter(|name| !name.is_empty())
+            .with_context(|| format!("`{}` has no usable file name", path.display()))?;
+        if file_name.len() > MAX_FILE_NAME_BYTES {
+            bail!("file name `{file_name}` exceeds {MAX_FILE_NAME_BYTES} bytes");
+        }
+        Ok(file_name)
+    }
 }
 
-/// Mime type to declare for a file name, from its extension. Unknown or
-/// missing extensions get [`FALLBACK_MIME`] rather than an empty type.
-pub fn mime_type_for(file_name: &str) -> String {
-    mime_guess::from_path(file_name)
-        .first_raw()
-        .unwrap_or(FALLBACK_MIME)
-        .to_owned()
+impl RestConfig {
+    pub fn new(rest_uri: String, api_key: String) -> Self {
+        Self {
+            rest_uri,
+            api_key,
+            client_name: ClientName::default(),
+        }
+    }
 }
-
-/// Checks the path points at a regular, non-empty-named, size-capped file and
-/// returns its file name.
-async fn validate_upload_path(path: &Path) -> Result<String> {
-    let metadata = tokio::fs::metadata(path)
-        .await
-        .with_context(|| format!("`{}` does not exist or is not readable", path.display()))?;
-    if !metadata.is_file() {
-        bail!("`{}` is not a regular file", path.display());
-    }
-    if metadata.len() == 0 {
-        bail!("`{}` is empty; artifacts need content", path.display());
-    }
-    if metadata.len() > MAX_UPLOAD_BYTES {
-        bail!(
-            "`{}` is {} bytes, above the {} byte artifact limit",
-            path.display(),
-            metadata.len(),
-            MAX_UPLOAD_BYTES
-        );
-    }
-    let file_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .map(str::to_owned)
-        .filter(|name| !name.is_empty())
-        .with_context(|| format!("`{}` has no usable file name", path.display()))?;
-    if file_name.len() > MAX_FILE_NAME_BYTES {
-        bail!("file name `{file_name}` exceeds {MAX_FILE_NAME_BYTES} bytes");
-    }
-    Ok(file_name)
-}
-
-#[cfg(test)]
-mod test;

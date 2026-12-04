@@ -38,7 +38,13 @@ async fn service_with_mock(mock: MockAssetServiceImpl) -> (AssetService, JoinHan
             .unwrap();
     });
 
-    (AssetService::new(channel, RetryPolicy::default()), handle)
+    (
+        AssetService::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
+            RetryPolicy::default(),
+        ),
+        handle,
+    )
 }
 
 #[tokio::test]
@@ -67,7 +73,12 @@ async fn list_assets_returns_single_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let assets = service
-        .list_assets("name == \"engine\"".to_string(), None, None)
+        .list_assets(
+            &crate::test_util::request_context(),
+            "name == \"engine\"".to_string(),
+            None,
+            None,
+        )
         .await
         .expect("list_assets failed")
         .items;
@@ -116,7 +127,12 @@ async fn list_assets_paginates_until_token_empty() {
     let (service, _h) = service_with_mock(mock).await;
 
     let assets = service
-        .list_assets(String::new(), None, None)
+        .list_assets(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_assets failed")
         .items;
@@ -149,7 +165,12 @@ async fn list_assets_respects_limit() {
     let (service, _h) = service_with_mock(mock).await;
 
     let assets = service
-        .list_assets(String::new(), None, Some(2))
+        .list_assets(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(2),
+        )
         .await
         .expect("list_assets failed")
         .items;
@@ -201,7 +222,12 @@ async fn list_assets_truncates_to_limit_across_pages() {
     let (service, _h) = service_with_mock(mock).await;
 
     let assets = service
-        .list_assets(String::new(), None, Some(3))
+        .list_assets(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(3),
+        )
         .await
         .expect("list_assets failed")
         .items;
@@ -223,7 +249,12 @@ async fn list_assets_breaks_on_empty_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let assets = service
-        .list_assets(String::new(), None, None)
+        .list_assets(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_assets failed")
         .items;
@@ -240,7 +271,12 @@ async fn list_assets_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .list_assets("nope".to_string(), None, None)
+        .list_assets(
+            &crate::test_util::request_context(),
+            "nope".to_string(),
+            None,
+            None,
+        )
         .await
         .expect_err("expected error");
 
@@ -272,6 +308,7 @@ async fn update_asset_tags_only_sets_tags_mask() {
 
     let updated = service
         .update_asset(
+            &crate::test_util::request_context(),
             "a1".to_string(),
             Some(vec!["primary".into(), "prod".into()]),
             None,
@@ -315,6 +352,7 @@ async fn update_asset_metadata_only_sets_metadata_mask() {
 
     let updated = service
         .update_asset(
+            &crate::test_util::request_context(),
             "a2".to_string(),
             None,
             Some(vec![string_metadata("mission", "varda-m6")]),
@@ -344,6 +382,7 @@ async fn update_asset_both_fields_sets_both_mask_paths_in_order() {
 
     service
         .update_asset(
+            &crate::test_util::request_context(),
             "a3".to_string(),
             Some(vec!["x".into()]),
             Some(vec![string_metadata("mission", "varda-m6")]),
@@ -373,7 +412,12 @@ async fn update_asset_empty_tags_clears_tags_with_mask_set() {
     let (service, _h) = service_with_mock(mock).await;
 
     service
-        .update_asset("a4".to_string(), Some(vec![]), None)
+        .update_asset(
+            &crate::test_util::request_context(),
+            "a4".to_string(),
+            Some(vec![]),
+            None,
+        )
         .await
         .expect("update_asset failed");
 }
@@ -403,7 +447,12 @@ async fn update_asset_no_fields_sends_empty_mask() {
     let (service, _h) = service_with_mock(mock).await;
 
     service
-        .update_asset("a5".to_string(), None, None)
+        .update_asset(
+            &crate::test_util::request_context(),
+            "a5".to_string(),
+            None,
+            None,
+        )
         .await
         .expect("update_asset failed");
 }
@@ -417,7 +466,12 @@ async fn update_asset_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .update_asset("missing".to_string(), Some(vec!["x".into()]), None)
+        .update_asset(
+            &crate::test_util::request_context(),
+            "missing".to_string(),
+            Some(vec!["x".into()]),
+            None,
+        )
         .await
         .expect_err("expected error");
 
@@ -433,7 +487,12 @@ async fn update_asset_errors_when_response_missing_asset() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .update_asset("a6".to_string(), Some(vec!["x".into()]), None)
+        .update_asset(
+            &crate::test_util::request_context(),
+            "a6".to_string(),
+            Some(vec!["x".into()]),
+            None,
+        )
         .await
         .expect_err("expected error");
 
@@ -441,4 +500,75 @@ async fn update_asset_errors_when_response_missing_asset() {
         err.to_string()
             .contains("update_asset response missing asset")
     );
+}
+
+/// Hands out one channel and counts how often it is asked.
+struct CountingProvider {
+    channel: crate::GrpcChannel,
+    calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl crate::GrpcChannelProvider for CountingProvider {
+    fn get(
+        &self,
+        _context: &rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> crate::GrpcChannel {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.channel.clone()
+    }
+}
+
+#[tokio::test]
+async fn each_rpc_attempt_draws_a_channel_from_the_provider() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let rpc_attempts = Arc::clone(&attempts);
+    let mut mock = MockAssetServiceImpl::new();
+    mock.expect_list_assets().times(2).returning(move |_| {
+        if rpc_attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Err(Status::unavailable("try again"));
+        }
+        Ok(Response::new(ListAssetsResponse::default()))
+    });
+
+    let (client, server) = tokio::io::duplex(1024);
+    let channel = memory_grpc_channel(client).await;
+    let _handle = tokio::spawn(async move {
+        Server::builder()
+            .add_service(AssetServiceServer::new(mock))
+            .serve_with_incoming(tokio_stream::once(Ok::<_, std::io::Error>(server)))
+            .await
+            .unwrap();
+    });
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let provider = CountingProvider {
+        channel,
+        calls: Arc::clone(&calls),
+    };
+    let service = AssetService::new(
+        Arc::new(provider),
+        RetryPolicy {
+            max_attempts: 3,
+            base_backoff_ms: 1,
+        },
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "asked before any request");
+
+    service
+        .list_assets(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
+        .await
+        .expect("the retry succeeds");
+
+    assert_eq!(attempts.load(Ordering::SeqCst), 2);
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "one channel per attempt");
 }

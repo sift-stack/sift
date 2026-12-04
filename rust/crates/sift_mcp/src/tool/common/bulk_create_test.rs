@@ -8,12 +8,15 @@ use sift_rs::annotations::v1::{
 };
 use tonic::{Response, Status, transport::Server};
 
-use crate::{server::SiftMcpServer, tool::common::test_support::structured};
+use crate::{
+    server::{SiftMcpCore, SiftMcpLocalServer},
+    tool::common::test_support::structured,
+};
 
 async fn server(
     mock: MockAnnotationServiceImpl,
     allow_create: bool,
-) -> (SiftMcpServer, tokio::task::JoinHandle<()>) {
+) -> (SiftMcpCore, tokio::task::JoinHandle<()>) {
     let (client, incoming) = tokio::io::duplex(1024);
     let channel = memory_grpc_channel(client).await;
     let handle = tokio::spawn(async move {
@@ -24,8 +27,8 @@ async fn server(
             .unwrap();
     });
     (
-        SiftMcpServer::new(
-            channel,
+        SiftMcpCore::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
             "https://app.test.local".into(),
             allow_create,
             false,
@@ -34,12 +37,25 @@ async fn server(
     )
 }
 
+/// A local server with no backend, for a tool that only the local server has. Use it for a
+/// check that fails or returns before any RPC.
+async fn local_server(allow_create: bool) -> SiftMcpLocalServer {
+    let (client, _incoming) = tokio::io::duplex(1024);
+    let channel = memory_grpc_channel(client).await;
+    SiftMcpLocalServer::new(
+        channel,
+        "https://app.test.local".into(),
+        allow_create,
+        false,
+    )
+}
+
 fn annotation(name: &str) -> Value {
     json!({"name": name, "start_time_unix_nanos": 1_000_000_000_i64,
         "end_time_unix_nanos": 2_000_000_000_i64, "annotation_type": "data_review"})
 }
 
-fn params(items: Value) -> crate::tool::annotations::CreateAnnotationParams {
+fn params(items: Value) -> crate::tool::core::annotations::CreateAnnotationParams {
     serde_json::from_value(
         json!({"items": items, "run_id": "run-1", "organization_id": "org-1",
             "selected_indices": (0..items.as_array().unwrap().len()).collect::<Vec<_>>() }),
@@ -50,10 +66,14 @@ fn params(items: Value) -> crate::tool::annotations::CreateAnnotationParams {
 #[tokio::test]
 async fn every_create_is_gated_before_parsing_or_rpc() {
     let (server, handle) = server(MockAnnotationServiceImpl::new(), false).await;
+    let local = local_server(false).await;
     macro_rules! check {
-        ($method:ident) => {{
+        ($method:ident) => {
+            check!(server, $method)
+        };
+        ($server:ident, $method:ident) => {{
             let params = serde_json::from_value(json!({"items": []})).unwrap();
-            let error = server.$method(Parameters(params)).await.unwrap_err();
+            let error = $server.$method(crate::test_util::request_context(), Parameters(params)).await.unwrap_err();
             assert_eq!(error.code, ErrorCode::INVALID_REQUEST, stringify!($method));
             assert!(error.message.contains("--allow-create"));
         }};
@@ -65,17 +85,21 @@ async fn every_create_is_gated_before_parsing_or_rpc() {
     check!(create_report);
     check!(create_report_template);
     check!(create_test_report);
-    check!(create_artifact);
+    check!(local, create_artifact);
     handle.abort();
 }
 
 #[tokio::test]
 async fn every_create_rejects_empty_items_before_rpc() {
     let (server, handle) = server(MockAnnotationServiceImpl::new(), true).await;
+    let local = local_server(true).await;
     macro_rules! check {
-        ($method:ident) => {{
+        ($method:ident) => {
+            check!(server, $method)
+        };
+        ($server:ident, $method:ident) => {{
             let params = serde_json::from_value(json!({"items": []})).unwrap();
-            let error = server.$method(Parameters(params)).await.unwrap_err();
+            let error = $server.$method(crate::test_util::request_context(), Parameters(params)).await.unwrap_err();
             assert_eq!(error.code, ErrorCode::INVALID_PARAMS, stringify!($method));
         }};
     }
@@ -86,7 +110,7 @@ async fn every_create_rejects_empty_items_before_rpc() {
     check!(create_report);
     check!(create_report_template);
     check!(create_test_report);
-    check!(create_artifact);
+    check!(local, create_artifact);
     handle.abort();
 }
 
@@ -111,7 +135,10 @@ async fn twenty_annotations_preserve_shared_run_and_org_on_every_rpc() {
     let (server, handle) = server(mock, true).await;
     let items = Value::Array((0..20).map(|i| annotation(&format!("range-{i}"))).collect());
     let result = server
-        .create_annotation(Parameters(params(items)))
+        .create_annotation(
+            crate::test_util::request_context(),
+            Parameters(params(items)),
+        )
         .await
         .unwrap();
     assert_eq!(result.is_error, Some(false));
@@ -144,11 +171,14 @@ async fn annotation_item_failure_does_not_block_other_items() {
         });
     let (server, handle) = server(mock, true).await;
     let result = server
-        .create_annotation(Parameters(params(json!([
-            annotation("good"),
-            annotation("bad"),
-            annotation("also-good")
-        ]))))
+        .create_annotation(
+            crate::test_util::request_context(),
+            Parameters(params(json!([
+                annotation("good"),
+                annotation("bad"),
+                annotation("also-good")
+            ]))),
+        )
         .await
         .unwrap();
     assert_eq!(result.is_error, Some(true));
@@ -169,11 +199,14 @@ async fn annotation_backend_failure_is_not_retried_and_stops_later_items() {
     let (server, handle) = server(mock, true).await;
     let body = structured(
         server
-            .create_annotation(Parameters(params(json!([
-                annotation("first"),
-                annotation("second"),
-                annotation("third")
-            ]))))
+            .create_annotation(
+                crate::test_util::request_context(),
+                Parameters(params(json!([
+                    annotation("first"),
+                    annotation("second"),
+                    annotation("third")
+                ]))),
+            )
             .await
             .unwrap(),
     );
@@ -190,7 +223,10 @@ async fn annotation_association_mistakes_reject_whole_batch_without_writes() {
     item["run_id"] = json!("different-run");
     assert_eq!(
         server
-            .create_annotation(Parameters(params(json!([annotation("valid"), item]))))
+            .create_annotation(
+                crate::test_util::request_context(),
+                Parameters(params(json!([annotation("valid"), item])))
+            )
             .await
             .unwrap_err()
             .code,
@@ -200,7 +236,10 @@ async fn annotation_association_mistakes_reject_whole_batch_without_writes() {
     item["runId"] = json!("run-1");
     assert_eq!(
         server
-            .create_annotation(Parameters(params(json!([item]))))
+            .create_annotation(
+                crate::test_util::request_context(),
+                Parameters(params(json!([item])))
+            )
             .await
             .unwrap_err()
             .code,
@@ -209,7 +248,7 @@ async fn annotation_association_mistakes_reject_whole_batch_without_writes() {
     let params = serde_json::from_value(json!({"items": [annotation("no association")]})).unwrap();
     assert_eq!(
         server
-            .create_annotation(Parameters(params))
+            .create_annotation(crate::test_util::request_context(), Parameters(params))
             .await
             .unwrap_err()
             .code,
@@ -225,7 +264,10 @@ async fn rule_batch_rejects_update_identifiers_before_writing() {
         {"rule_json": json!({"name":"new", "description":"", "conditions":[{"expression":{},"actions":[]}]}).to_string()},
         {"rule_json": json!({"rule_id":"existing", "name":"do not edit", "description":"", "conditions":[{"expression":{},"actions":[]}]}).to_string()}
     ]})).unwrap();
-    let error = server.create_rule(Parameters(params)).await.unwrap_err();
+    let error = server
+        .create_rule(crate::test_util::request_context(), Parameters(params))
+        .await
+        .unwrap_err();
     assert_eq!(error.code, ErrorCode::INVALID_PARAMS);
     assert!(error.message.contains("item 1"), "{}", error.message);
     assert!(error.message.contains("only creates"), "{}", error.message);
@@ -260,7 +302,12 @@ async fn selected_annotations_preserve_shared_associations_without_creating_the_
     let params = serde_json::from_value(json!({"items": items,
         "run_id":"run-1", "organization_id":"org-1", "selected_indices":[0,2]}))
     .unwrap();
-    let body = structured(server.create_annotation(Parameters(params)).await.unwrap());
+    let body = structured(
+        server
+            .create_annotation(crate::test_util::request_context(), Parameters(params))
+            .await
+            .unwrap(),
+    );
     assert_eq!(body["created_count"], 2);
     assert_eq!(body["not_selected"], json!([1]));
     assert_eq!(body["successes"][1]["index"], 2);
@@ -295,11 +342,19 @@ async fn selecting_two_rules_issues_exactly_two_create_rpcs_and_never_the_reject
             .await
             .unwrap();
     });
-    let server = SiftMcpServer::new(channel, "https://app.test.local".into(), true, false);
+    let server = SiftMcpCore::new(
+        crate::SimpleGrpcChannelProvider::shared(channel),
+        "https://app.test.local".into(),
+        true,
+        false,
+    );
     let items = ["first", "second", "third"]
         .map(|name| json!({"rule_json":json!({"name":name,"description":"","conditions":[{"expression":{},"actions":[]}]}).to_string()}));
     let params = serde_json::from_value(json!({"items": items, "selected_indices":[0,2]})).unwrap();
-    let response = server.create_rule(Parameters(params)).await.unwrap();
+    let response = server
+        .create_rule(crate::test_util::request_context(), Parameters(params))
+        .await
+        .unwrap();
     let body = structured(response.clone());
     assert_eq!(body["created_count"], 2);
     assert_eq!(body["successes"][0]["result"]["rule_id"], "first");
@@ -318,17 +373,21 @@ async fn selecting_two_rules_issues_exactly_two_create_rpcs_and_never_the_reject
 async fn a_chat_host_must_supply_a_selection_and_an_empty_selection_writes_nothing() {
     let (server, handle) = server(MockAnnotationServiceImpl::new(), true).await;
     let server = server.with_require_selection(true);
+    let local = local_server(true).await.with_require_selection(true);
     macro_rules! check {
-        ($method:ident, $item:expr) => {{
+        ($method:ident, $item:expr) => {
+            check!(server, $method, $item)
+        };
+        ($server:ident, $method:ident, $item:expr) => {{
             let mut input = json!({"items": [$item]});
             if stringify!($method) == "create_annotation" { input["run_id"] = json!("run-1"); }
             let params = serde_json::from_value(input.clone()).unwrap();
-            let error = server.$method(Parameters(params)).await.unwrap_err();
+            let error = $server.$method(crate::test_util::request_context(), Parameters(params)).await.unwrap_err();
             assert_eq!(error.code, ErrorCode::INVALID_PARAMS);
             assert!(error.message.contains("selected_indices"), "{}", error.message);
             input["selected_indices"] = json!([]);
             let params = serde_json::from_value(input).unwrap();
-            let body = structured(server.$method(Parameters(params)).await.unwrap());
+            let body = structured($server.$method(crate::test_util::request_context(), Parameters(params)).await.unwrap());
             assert_eq!(body["created_count"], 0, stringify!($method));
             assert_eq!(body["not_selected"], json!([0]), stringify!($method));
         }};
@@ -349,7 +408,7 @@ async fn a_chat_host_must_supply_a_selection_and_an_empty_selection_writes_nothi
     check!(create_report, json!({"name":"report", "run_id":"run-1"}));
     check!(create_report_template, json!({"name":"template"}));
     check!(create_test_report, json!({"report_json":"{}"}));
-    check!(create_artifact, json!({"title":"artifact"}));
+    check!(local, create_artifact, json!({"title":"artifact"}));
     handle.abort();
 }
 
@@ -369,7 +428,12 @@ async fn without_a_chat_host_a_missing_selection_creates_every_item() {
     let (server, handle) = server(mock, true).await;
     let params =
         serde_json::from_value(json!({"items": [annotation("only")], "run_id": "run-1"})).unwrap();
-    let body = structured(server.create_annotation(Parameters(params)).await.unwrap());
+    let body = structured(
+        server
+            .create_annotation(crate::test_util::request_context(), Parameters(params))
+            .await
+            .unwrap(),
+    );
     assert_eq!(body["created_count"], 1);
     assert_eq!(
         body["successes"][0]["result"]["annotation_url"],
@@ -381,26 +445,34 @@ async fn without_a_chat_host_a_missing_selection_creates_every_item() {
 #[test]
 fn every_create_tool_takes_items_and_has_no_plural_twin() {
     let routers = [
-        (SiftMcpServer::annotations_router(), "create_annotation"),
-        (SiftMcpServer::rules_router(), "create_rule"),
         (
-            SiftMcpServer::calculated_channels_router(),
+            SiftMcpCore::annotations_router().list_all(),
+            "create_annotation",
+        ),
+        (SiftMcpCore::rules_router().list_all(), "create_rule"),
+        (
+            SiftMcpCore::calculated_channels_router().list_all(),
             "create_calculated_channel",
         ),
         (
-            SiftMcpServer::user_defined_functions_router(),
+            SiftMcpCore::user_defined_functions_router().list_all(),
             "create_user_defined_function",
         ),
-        (SiftMcpServer::reports_router(), "create_report"),
+        (SiftMcpCore::reports_router().list_all(), "create_report"),
         (
-            SiftMcpServer::report_templates_router(),
+            SiftMcpCore::report_templates_router().list_all(),
             "create_report_template",
         ),
-        (SiftMcpServer::test_reports_router(), "create_test_report"),
-        (SiftMcpServer::artifacts_router(), "create_artifact"),
+        (
+            SiftMcpCore::test_reports_router().list_all(),
+            "create_test_report",
+        ),
+        (
+            SiftMcpLocalServer::artifacts_router().list_all(),
+            "create_artifact",
+        ),
     ];
-    for (router, name) in routers {
-        let tools = router.list_all();
+    for (tools, name) in routers {
         assert!(
             !tools.iter().any(|tool| tool.name == format!("{name}s")),
             "{name}s"

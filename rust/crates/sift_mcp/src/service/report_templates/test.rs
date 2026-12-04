@@ -30,7 +30,10 @@ async fn service_with_mock(
     });
 
     (
-        ReportTemplateService::new(channel, crate::policy::RetryPolicy::default()),
+        ReportTemplateService::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
+            crate::policy::RetryPolicy::default(),
+        ),
         handle,
     )
 }
@@ -54,7 +57,13 @@ async fn list_report_templates_returns_single_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let templates = service
-        .list_report_templates("name == \"safety\"".to_string(), None, None, None)
+        .list_report_templates(
+            &crate::test_util::request_context(),
+            "name == \"safety\"".to_string(),
+            None,
+            None,
+            None,
+        )
         .await
         .expect("list_report_templates failed");
 
@@ -80,7 +89,13 @@ async fn list_report_templates_forwards_organization_id() {
     let (service, _h) = service_with_mock(mock).await;
 
     let templates = service
-        .list_report_templates(String::new(), None, None, Some("org-123".to_string()))
+        .list_report_templates(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+            Some("org-123".to_string()),
+        )
         .await
         .expect("list_report_templates failed");
 
@@ -119,7 +134,13 @@ async fn list_report_templates_paginates_until_token_empty() {
     let (service, _h) = service_with_mock(mock).await;
 
     let templates = service
-        .list_report_templates(String::new(), None, None, None)
+        .list_report_templates(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+            None,
+        )
         .await
         .expect("list_report_templates failed");
 
@@ -155,7 +176,13 @@ async fn list_report_templates_respects_limit() {
     let (service, _h) = service_with_mock(mock).await;
 
     let templates = service
-        .list_report_templates(String::new(), None, Some(2), None)
+        .list_report_templates(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(2),
+            None,
+        )
         .await
         .expect("list_report_templates failed");
 
@@ -171,7 +198,13 @@ async fn list_report_templates_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .list_report_templates(String::new(), None, None, None)
+        .list_report_templates(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+            None,
+        )
         .await
         .expect_err("expected error");
 
@@ -205,6 +238,7 @@ async fn create_report_template_forwards_rule_ids() {
 
     let template = service
         .create_report_template(
+            &crate::test_util::request_context(),
             None,
             "safety".to_string(),
             None,
@@ -243,6 +277,7 @@ async fn create_report_template_forwards_client_keys() {
 
     service
         .create_report_template(
+            &crate::test_util::request_context(),
             None,
             "safety".to_string(),
             None,
@@ -265,6 +300,7 @@ async fn create_report_template_missing_body_errors() {
 
     let err = service
         .create_report_template(
+            &crate::test_util::request_context(),
             None,
             "safety".to_string(),
             None,
@@ -311,6 +347,7 @@ async fn update_report_template_builds_mask_for_provided_fields() {
 
     let updated = service
         .update_report_template(
+            &crate::test_util::request_context(),
             "tmpl-1".to_string(),
             ReportTemplateUpdate {
                 name: Some("renamed".to_string()),
@@ -365,6 +402,7 @@ async fn update_report_template_replaces_rules() {
 
     service
         .update_report_template(
+            &crate::test_util::request_context(),
             "tmpl-1".to_string(),
             ReportTemplateUpdate {
                 rules: Some(TemplateRuleIdentifier::RuleIds(vec![
@@ -419,6 +457,7 @@ async fn update_report_template_metadata_and_archive() {
 
     service
         .update_report_template(
+            &crate::test_util::request_context(),
             "tmpl-1".to_string(),
             ReportTemplateUpdate {
                 metadata: Some(vec![metadata_entry]),

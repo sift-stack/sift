@@ -1,5 +1,6 @@
-use crate::grpc::GrpcChannel;
+use crate::grpc::GrpcChannelProvider;
 use anyhow::{Context, Result, anyhow, bail};
+use rmcp::{RoleServer, service::RequestContext};
 use sift_rs::{
     artifacts::v1::{
         ArchiveArtifactRequest, ArtifactCreatedVia, ArtifactDetails, ArtifactLinkInput,
@@ -13,6 +14,7 @@ use sift_rs::{
         GetRemoteFileDownloadUrlRequest, remote_file_service_client::RemoteFileServiceClient,
     },
 };
+use std::sync::Arc;
 
 use std::path::Path;
 
@@ -23,24 +25,19 @@ use crate::service::remote_files::RemoteFileUploader;
 #[cfg(test)]
 mod test;
 
+#[derive(Clone)]
+pub struct ArtifactService {
+    channel_provider: Arc<dyn GrpcChannelProvider>,
+    policy: RetryPolicy,
+    // Absent only when the server runs without a REST endpoint (some tests);
+    // creating an artifact with a file requires it.
+    uploader: Option<RemoteFileUploader>,
+}
+
 #[derive(Clone, Debug)]
 pub struct ArtifactView {
     pub details: ArtifactDetails,
     pub download_url: Option<String>,
-}
-
-impl ArtifactView {
-    pub fn version(&self) -> ArtifactVersion {
-        self.details.artifact_version.clone().unwrap_or_default()
-    }
-
-    pub fn artifact_id(&self) -> String {
-        self.details
-            .artifact
-            .as_ref()
-            .map(|artifact| artifact.artifact_id.clone())
-            .unwrap_or_default()
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -76,31 +73,10 @@ pub(crate) enum UpdatePath {
     Links,
 }
 
-impl UpdatePath {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Title => "artifact_version.title",
-            Self::Summary => "artifact_version.summary",
-            Self::Metadata => "artifact_version.metadata",
-            Self::ReplaceFile => "artifact_version.remote_file_id",
-            Self::Links => "links",
-        }
-    }
-}
-
-#[derive(Clone)]
-pub struct ArtifactService {
-    channel: GrpcChannel,
-    policy: RetryPolicy,
-    // Absent only when the server runs without a REST endpoint (some tests);
-    // creating an artifact with a file requires it.
-    uploader: Option<RemoteFileUploader>,
-}
-
 impl ArtifactService {
-    pub fn new(channel: GrpcChannel, policy: RetryPolicy) -> Self {
+    pub fn new(channel_provider: Arc<dyn GrpcChannelProvider>, policy: RetryPolicy) -> Self {
         Self {
-            channel,
+            channel_provider,
             policy,
             uploader: None,
         }
@@ -113,6 +89,7 @@ impl ArtifactService {
 
     pub async fn list_artifacts(
         &self,
+        context: &RequestContext<RoleServer>,
         conversation_id: Option<String>,
         filter: String,
         order_by: Option<String>,
@@ -124,14 +101,14 @@ impl ArtifactService {
         let mut has_more = false;
 
         loop {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let conversation_id = conversation_id.clone();
             let filter = filter.clone();
             let order_by = order_by.clone();
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let channel = channel.clone();
+                let channel = channel_provider.get(context);
                 let conversation_id = conversation_id.clone();
                 let filter = filter.clone();
                 let order_by = order_by.clone();
@@ -180,6 +157,7 @@ impl ArtifactService {
 
     pub async fn list_artifact_versions(
         &self,
+        context: &RequestContext<RoleServer>,
         artifact_id: String,
         limit: Option<u32>,
     ) -> Result<common::Page<ArtifactVersion>> {
@@ -189,12 +167,12 @@ impl ArtifactService {
         let mut has_more = false;
 
         loop {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let artifact_id = artifact_id.clone();
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let channel = channel.clone();
+                let channel = channel_provider.get(context);
                 let artifact_id = artifact_id.clone();
                 let token = token.clone();
                 async move {
@@ -241,16 +219,19 @@ impl ArtifactService {
 
     pub async fn download_artifact(
         &self,
+        context: &RequestContext<RoleServer>,
         artifact_id: String,
         artifact_version_id: Option<String>,
     ) -> Result<ArtifactView> {
-        let details = self.get_artifact(artifact_id, artifact_version_id).await?;
+        let details = self
+            .get_artifact(context, artifact_id, artifact_version_id)
+            .await?;
         let remote_file_id = details
             .artifact_version
             .as_ref()
             .and_then(|version| version.remote_file_id.clone());
         let download_url = match remote_file_id {
-            Some(remote_file_id) => Some(self.download_url(remote_file_id).await?),
+            Some(remote_file_id) => Some(self.download_url(context, remote_file_id).await?),
             None => None,
         };
         Ok(ArtifactView {
@@ -259,10 +240,14 @@ impl ArtifactService {
         })
     }
 
-    pub async fn archive_artifact(&self, artifact_id: String) -> Result<()> {
-        let channel = self.channel.clone();
+    pub async fn archive_artifact(
+        &self,
+        context: &RequestContext<RoleServer>,
+        artifact_id: String,
+    ) -> Result<()> {
+        let channel_provider = Arc::clone(&self.channel_provider);
         with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let artifact_id = artifact_id.clone();
             async move {
                 let mut client = ArtifactServiceClient::new(channel);
@@ -277,10 +262,14 @@ impl ArtifactService {
         Ok(())
     }
 
-    pub async fn unarchive_artifact(&self, artifact_id: String) -> Result<()> {
-        let channel = self.channel.clone();
+    pub async fn unarchive_artifact(
+        &self,
+        context: &RequestContext<RoleServer>,
+        artifact_id: String,
+    ) -> Result<()> {
+        let channel_provider = Arc::clone(&self.channel_provider);
         with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let artifact_id = artifact_id.clone();
             async move {
                 let mut client = ArtifactServiceClient::new(channel);
@@ -297,6 +286,7 @@ impl ArtifactService {
 
     pub async fn create_artifact(
         &self,
+        context: &RequestContext<RoleServer>,
         input: CreateArtifactInput,
         file_path: Option<&Path>,
     ) -> Result<ArtifactView> {
@@ -304,9 +294,9 @@ impl ArtifactService {
         // leave a byteless version behind.
         let uploader = self.uploader_for(file_path)?;
 
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         let created = once(move || async move {
-            let mut client = ArtifactServiceClient::new(channel);
+            let mut client = ArtifactServiceClient::new(channel_provider.get(context));
             client
                 .create_artifact(CreateArtifactRequest {
                     conversation_id: input.conversation_id,
@@ -327,6 +317,7 @@ impl ArtifactService {
         .ok_or_else(|| anyhow!("create artifact response missing artifact"))?;
 
         self.attach_bytes(
+            context,
             created,
             uploader,
             file_path,
@@ -338,6 +329,7 @@ impl ArtifactService {
 
     pub async fn update_artifact(
         &self,
+        context: &RequestContext<RoleServer>,
         mut input: UpdateArtifactInput,
         file_path: Option<&Path>,
     ) -> Result<ArtifactView> {
@@ -346,9 +338,9 @@ impl ArtifactService {
             input.update_mask.push(UpdatePath::ReplaceFile);
         }
 
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         let updated = once(move || async move {
-            let mut client = ArtifactServiceClient::new(channel);
+            let mut client = ArtifactServiceClient::new(channel_provider.get(context));
             client
                 .update_artifact(UpdateArtifactRequest {
                     artifact_id: input.artifact_id,
@@ -374,6 +366,7 @@ impl ArtifactService {
         .ok_or_else(|| anyhow!("update artifact response missing artifact"))?;
 
         self.attach_bytes(
+            context,
             updated,
             uploader,
             file_path,
@@ -394,6 +387,7 @@ impl ArtifactService {
 
     async fn attach_bytes(
         &self,
+        context: &RequestContext<RoleServer>,
         written: ArtifactDetails,
         uploader: Option<&RemoteFileUploader>,
         file_path: Option<&Path>,
@@ -407,7 +401,7 @@ impl ArtifactService {
                 .as_ref()
                 .and_then(|version| version.remote_file_id.clone());
             let download_url = match remote_file_id {
-                Some(remote_file_id) => self.download_url(remote_file_id).await.ok(),
+                Some(remote_file_id) => self.download_url(context, remote_file_id).await.ok(),
                 None => None,
             };
             return Ok(ArtifactView {
@@ -441,6 +435,7 @@ impl ArtifactService {
 
         let refreshed = self
             .get_artifact(
+                context,
                 artifact.artifact_id.clone(),
                 Some(version.artifact_version_id.clone()),
             )
@@ -451,7 +446,7 @@ impl ArtifactService {
             .as_ref()
             .and_then(|version| version.remote_file_id.clone());
         let download_url = match remote_file_id {
-            Some(remote_file_id) => self.download_url(remote_file_id).await.ok(),
+            Some(remote_file_id) => self.download_url(context, remote_file_id).await.ok(),
             None => None,
         };
         Ok(ArtifactView {
@@ -462,12 +457,13 @@ impl ArtifactService {
 
     async fn get_artifact(
         &self,
+        context: &RequestContext<RoleServer>,
         artifact_id: String,
         artifact_version_id: Option<String>,
     ) -> Result<ArtifactDetails> {
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let artifact_id = artifact_id.clone();
             let artifact_version_id = artifact_version_id.clone();
             async move {
@@ -487,10 +483,14 @@ impl ArtifactService {
         .ok_or_else(|| anyhow!("get artifact response missing artifact"))
     }
 
-    async fn download_url(&self, remote_file_id: String) -> Result<String> {
-        let channel = self.channel.clone();
+    async fn download_url(
+        &self,
+        context: &RequestContext<RoleServer>,
+        remote_file_id: String,
+    ) -> Result<String> {
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let remote_file_id = remote_file_id.clone();
             async move {
                 let mut client = RemoteFileServiceClient::new(channel);
@@ -508,5 +508,31 @@ impl ArtifactService {
             bail!("download url response was empty");
         }
         Ok(resp.download_url)
+    }
+}
+
+impl ArtifactView {
+    pub fn version(&self) -> ArtifactVersion {
+        self.details.artifact_version.clone().unwrap_or_default()
+    }
+
+    pub fn artifact_id(&self) -> String {
+        self.details
+            .artifact
+            .as_ref()
+            .map(|artifact| artifact.artifact_id.clone())
+            .unwrap_or_default()
+    }
+}
+
+impl UpdatePath {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Title => "artifact_version.title",
+            Self::Summary => "artifact_version.summary",
+            Self::Metadata => "artifact_version.metadata",
+            Self::ReplaceFile => "artifact_version.remote_file_id",
+            Self::Links => "links",
+        }
     }
 }

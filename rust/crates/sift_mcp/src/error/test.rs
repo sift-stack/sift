@@ -1,7 +1,7 @@
 use rmcp::model::ErrorCode;
 use tonic::Status;
 
-use super::from_anyhow;
+use super::{MAX_BACKEND_MESSAGE_CHARS, from_anyhow};
 
 fn reason_from_data(data: &rmcp::ErrorData) -> &str {
     data.data
@@ -9,6 +9,13 @@ fn reason_from_data(data: &rmcp::ErrorData) -> &str {
         .and_then(|v| v.get("reason"))
         .and_then(|v| v.as_str())
         .expect("missing reason field in error data")
+}
+
+fn backend_message_from_data(data: &rmcp::ErrorData) -> Option<&str> {
+    data.data
+        .as_ref()
+        .and_then(|v| v.get("backend_message"))
+        .and_then(|v| v.as_str())
 }
 
 #[test]
@@ -46,6 +53,35 @@ fn soft_signal_for_internal() {
 
     let data = from_anyhow(err);
     assert_eq!(reason_from_data(&data), "BackendError");
+    assert!(data.message.contains("Backend message: backend bug"));
+    assert!(
+        data.message
+            .contains("Do not retry this tool in this prompt")
+    );
+    assert_eq!(backend_message_from_data(&data), Some("backend bug"));
+}
+
+#[test]
+fn soft_signal_without_backend_message() {
+    let err = anyhow::Error::from(Status::internal("  ")).context("failed to query channels");
+
+    let data = from_anyhow(err);
+    assert!(!data.message.contains("Backend message"));
+    assert_eq!(backend_message_from_data(&data), None);
+}
+
+#[test]
+fn soft_signal_truncates_long_backend_message() {
+    let long = "é".repeat(MAX_BACKEND_MESSAGE_CHARS + 10);
+    let err = anyhow::Error::from(Status::internal(long)).context("failed to query channels");
+
+    let data = from_anyhow(err);
+    let backend_message = backend_message_from_data(&data).expect("missing backend_message");
+    assert_eq!(
+        backend_message.chars().count(),
+        MAX_BACKEND_MESSAGE_CHARS + 1
+    );
+    assert!(backend_message.ends_with('…'));
 }
 
 #[test]

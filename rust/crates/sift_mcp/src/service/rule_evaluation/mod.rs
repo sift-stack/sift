@@ -1,6 +1,7 @@
-use crate::grpc::GrpcChannel;
+use crate::grpc::GrpcChannelProvider;
 use crate::policy::{RetryPolicy, with_retry};
 use anyhow::{Context, Result};
+use rmcp::{RoleServer, service::RequestContext};
 use sift_rs::{
     common::r#type::v1::{
         Ids, ResourceIdentifier, ResourceIdentifiers, resource_identifier, resource_identifiers,
@@ -12,9 +13,16 @@ use sift_rs::{
     },
     rules::v1::UpdateRuleRequest,
 };
+use std::sync::Arc;
 
 #[cfg(test)]
 mod test;
+
+#[derive(Clone)]
+pub struct RuleEvaluationService {
+    channel_provider: Arc<dyn GrpcChannelProvider>,
+    policy: RetryPolicy,
+}
 
 /// Which rule to dry-run: a saved rule identified by id (already resolved from
 /// a name upstream, if that's how the caller identified it), or an ad-hoc
@@ -24,15 +32,12 @@ pub enum PreviewRuleSource {
     DraftRuleConfig(Box<UpdateRuleRequest>),
 }
 
-#[derive(Clone)]
-pub struct RuleEvaluationService {
-    channel: GrpcChannel,
-    policy: RetryPolicy,
-}
-
 impl RuleEvaluationService {
-    pub fn new(channel: GrpcChannel, policy: RetryPolicy) -> Self {
-        Self { channel, policy }
+    pub fn new(channel_provider: Arc<dyn GrpcChannelProvider>, policy: RetryPolicy) -> Self {
+        Self {
+            channel_provider,
+            policy,
+        }
     }
 
     /// Dry-runs rule evaluation against a run via `EvaluateRulesPreview`. Nothing
@@ -41,6 +46,7 @@ impl RuleEvaluationService {
     /// would-be details.
     pub async fn preview_rule(
         &self,
+        context: &RequestContext<RoleServer>,
         run_id: String,
         source: PreviewRuleSource,
         organization_id: Option<String>,
@@ -73,9 +79,9 @@ impl RuleEvaluationService {
             ..Default::default()
         };
 
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let request = request.clone();
             async move {
                 let mut client = RuleEvaluationServiceClient::new(channel);

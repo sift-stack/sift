@@ -15,8 +15,11 @@ use rmcp::schemars::{self, JsonSchema};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sift_rs::metadata::v1::{
-    MetadataKey, MetadataKeyType, MetadataValue, metadata_value::Value as MetadataValueInner,
+use sift_rs::{
+    metadata::v1::{
+        MetadataKey, MetadataKeyType, MetadataValue, metadata_value::Value as MetadataValueInner,
+    },
+    rules::v1::UpdateConditionRequest,
 };
 
 /// Shared parameters for the simple `list_*` tools (assets, runs, channels).
@@ -350,6 +353,25 @@ impl Serialize for KeyLast<'_> {
         }
         out.end()
     }
+}
+
+/// Sift evaluates exactly one condition per rule and answers any other count
+/// with an internal error that reads as a backend fault.
+pub(crate) fn require_one_condition(
+    param: &str,
+    conditions: &[UpdateConditionRequest],
+) -> Result<(), ErrorData> {
+    if conditions.len() == 1 {
+        return Ok(());
+    }
+    Err(ErrorData::invalid_params(
+        format!(
+            "`{param}` holds {} conditions; a Sift rule takes exactly one, so put each condition \
+             in its own rule",
+            conditions.len()
+        ),
+        None,
+    ))
 }
 
 /// Shape a read tool's result so the calling agent sees both `next_step` and

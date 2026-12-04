@@ -2,7 +2,7 @@ use std::io::Write;
 
 use tempdir::TempDir;
 
-use super::{RemoteFileUploader, RestConfig, mime_type_for};
+use super::{RemoteFileUploader, RestConfig};
 use crate::client_event::start_http_server;
 
 fn write_file(dir: &TempDir, name: &str, contents: &[u8]) -> std::path::PathBuf {
@@ -142,14 +142,26 @@ async fn rejects_missing_empty_and_directory_paths() {
 
 #[test]
 fn mime_type_comes_from_the_extension_with_a_binary_fallback() {
-    assert_eq!(mime_type_for("report.md"), "text/markdown");
-    assert_eq!(mime_type_for("export.csv"), "text/csv");
-    assert_eq!(mime_type_for("plot.png"), "image/png");
-    assert_eq!(mime_type_for("analysis.py"), "text/plain");
     assert_eq!(
-        mime_type_for("data.parquet"),
+        RemoteFileUploader::mime_type_for("report.md"),
+        "text/markdown"
+    );
+    assert_eq!(RemoteFileUploader::mime_type_for("export.csv"), "text/csv");
+    assert_eq!(RemoteFileUploader::mime_type_for("plot.png"), "image/png");
+    assert_eq!(
+        RemoteFileUploader::mime_type_for("analysis.py"),
+        "text/plain"
+    );
+    assert_eq!(
+        RemoteFileUploader::mime_type_for("data.parquet"),
         "application/vnd.apache.parquet"
     );
-    assert_eq!(mime_type_for("frames.sift"), "application/octet-stream");
-    assert_eq!(mime_type_for("no_extension"), "application/octet-stream");
+    assert_eq!(
+        RemoteFileUploader::mime_type_for("frames.sift"),
+        "application/octet-stream"
+    );
+    assert_eq!(
+        RemoteFileUploader::mime_type_for("no_extension"),
+        "application/octet-stream"
+    );
 }

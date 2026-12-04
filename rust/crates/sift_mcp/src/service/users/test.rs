@@ -50,7 +50,13 @@ async fn service_with_mocks(
             .unwrap();
     });
 
-    (UserService::new(channel, RetryPolicy::default()), handle)
+    (
+        UserService::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
+            RetryPolicy::default(),
+        ),
+        handle,
+    )
 }
 
 #[tokio::test]
@@ -70,6 +76,7 @@ async fn list_users_returns_single_page() {
 
     let users = service
         .list_users(
+            &crate::test_util::request_context(),
             "name == \"jane@siftstack.com\"".to_string(),
             None,
             None,
@@ -99,7 +106,13 @@ async fn list_users_defaults_to_active_users_rpc() {
     let (service, _h) = service_with_mock(mock).await;
 
     let users = service
-        .list_users(String::new(), None, None, false)
+        .list_users(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+            false,
+        )
         .await
         .expect("list_users failed");
 
@@ -123,7 +136,13 @@ async fn list_users_include_inactive_uses_all_users_rpc() {
     let (service, _h) = service_with_mock(mock).await;
 
     let users = service
-        .list_users(String::new(), None, None, true)
+        .list_users(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+            true,
+        )
         .await
         .expect("list_users failed");
 
@@ -152,7 +171,13 @@ async fn list_users_paginates_until_token_empty() {
     let (service, _h) = service_with_mock(mock).await;
 
     let users = service
-        .list_users(String::new(), None, None, false)
+        .list_users(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+            false,
+        )
         .await
         .expect("list_users failed");
 
@@ -186,7 +211,13 @@ async fn list_users_truncates_to_limit_across_pages() {
     let (service, _h) = service_with_mock(mock).await;
 
     let users = service
-        .list_users(String::new(), None, Some(3), false)
+        .list_users(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(3),
+            false,
+        )
         .await
         .expect("list_users failed");
 
@@ -207,7 +238,13 @@ async fn list_users_breaks_on_empty_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let users = service
-        .list_users(String::new(), None, None, false)
+        .list_users(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+            false,
+        )
         .await
         .expect("list_users failed");
 
@@ -223,7 +260,13 @@ async fn list_users_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .list_users("nope".to_string(), None, None, false)
+        .list_users(
+            &crate::test_util::request_context(),
+            "nope".to_string(),
+            None,
+            None,
+            false,
+        )
         .await
         .expect_err("expected error");
 
@@ -249,7 +292,10 @@ async fn get_me_maps_email_onto_user_name() {
 
     let (service, _h) = service_with_me_mock(mock).await;
 
-    let user = service.get_me().await.expect("get_me failed");
+    let user = service
+        .get_me(&crate::test_util::request_context())
+        .await
+        .expect("get_me failed");
 
     assert_eq!(user.user_id, "u1");
     assert_eq!(user.user_name, "jane@siftstack.com");
@@ -272,7 +318,10 @@ async fn get_me_sends_an_empty_request() {
 
     let (service, _h) = service_with_me_mock(mock).await;
 
-    let user = service.get_me().await.expect("get_me failed");
+    let user = service
+        .get_me(&crate::test_util::request_context())
+        .await
+        .expect("get_me failed");
 
     assert_eq!(user.user_id, "u1");
     assert!(user.organizations.is_empty());
@@ -286,7 +335,10 @@ async fn get_me_propagates_grpc_error() {
 
     let (service, _h) = service_with_me_mock(mock).await;
 
-    let err = service.get_me().await.expect_err("expected error");
+    let err = service
+        .get_me(&crate::test_util::request_context())
+        .await
+        .expect_err("expected error");
 
     assert!(
         err.to_string()

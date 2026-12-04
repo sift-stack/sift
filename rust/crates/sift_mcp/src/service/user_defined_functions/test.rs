@@ -84,7 +84,10 @@ async fn service_with_mock(
     });
 
     (
-        UserDefinedFunctionService::new(channel, RetryPolicy::default()),
+        UserDefinedFunctionService::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
+            RetryPolicy::default(),
+        ),
         handle,
     )
 }
@@ -112,6 +115,7 @@ async fn list_user_defined_functions_returns_single_page() {
 
     let functions = service
         .list_user_defined_functions(
+            &crate::test_util::request_context(),
             "name.matches(\"(?i)rms\")".to_string(),
             Some("name".to_string()),
             None,
@@ -146,7 +150,12 @@ async fn list_user_defined_functions_paginates_until_token_empty() {
     let (service, _h) = service_with_mock(mock).await;
 
     let functions = service
-        .list_user_defined_functions(String::new(), None, None)
+        .list_user_defined_functions(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_user_defined_functions failed")
         .items;
@@ -178,7 +187,12 @@ async fn list_user_defined_functions_truncates_to_limit_across_pages() {
     let (service, _h) = service_with_mock(mock).await;
 
     let functions = service
-        .list_user_defined_functions(String::new(), None, Some(3))
+        .list_user_defined_functions(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(3),
+        )
         .await
         .expect("list_user_defined_functions failed")
         .items;
@@ -206,7 +220,12 @@ async fn list_user_defined_functions_clamps_limit_to_page_size() {
     let (service, _h) = service_with_mock(mock).await;
 
     service
-        .list_user_defined_functions(String::new(), None, Some(5_000))
+        .list_user_defined_functions(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(5_000),
+        )
         .await
         .expect("list_user_defined_functions failed");
 }
@@ -226,7 +245,12 @@ async fn list_user_defined_functions_breaks_on_empty_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let functions = service
-        .list_user_defined_functions(String::new(), None, None)
+        .list_user_defined_functions(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_user_defined_functions failed")
         .items;
@@ -243,7 +267,12 @@ async fn list_user_defined_functions_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .list_user_defined_functions("nope".to_string(), None, None)
+        .list_user_defined_functions(
+            &crate::test_util::request_context(),
+            "nope".to_string(),
+            None,
+            None,
+        )
         .await
         .expect_err("expected error");
 
@@ -283,6 +312,7 @@ async fn list_versions_sends_id_filter_and_order_by() {
 
     let versions = service
         .list_user_defined_function_versions(
+            &crate::test_util::request_context(),
             "f1".to_string(),
             String::new(),
             "version == 2".to_string(),
@@ -317,6 +347,7 @@ async fn list_versions_sends_name_when_id_is_empty() {
 
     service
         .list_user_defined_function_versions(
+            &crate::test_util::request_context(),
             String::new(),
             "rms".to_string(),
             String::new(),
@@ -367,6 +398,7 @@ async fn list_versions_paginates_and_truncates_to_limit() {
 
     let versions = service
         .list_user_defined_function_versions(
+            &crate::test_util::request_context(),
             "f1".to_string(),
             String::new(),
             String::new(),
@@ -391,6 +423,7 @@ async fn list_versions_propagates_grpc_error() {
 
     let err = service
         .list_user_defined_function_versions(
+            &crate::test_util::request_context(),
             "missing".to_string(),
             String::new(),
             String::new(),
@@ -441,6 +474,7 @@ async fn create_sends_every_provided_field() {
 
     let created = service
         .create_user_defined_function(
+            &crate::test_util::request_context(),
             "rms".to_string(),
             Some("root mean square".to_string()),
             "sqrt(mean($x * $x))".to_string(),
@@ -474,6 +508,7 @@ async fn create_omits_optional_fields_when_absent() {
 
     service
         .create_user_defined_function(
+            &crate::test_util::request_context(),
             "rms".to_string(),
             None,
             "$x".to_string(),
@@ -498,6 +533,7 @@ async fn create_errors_when_response_missing_function() {
 
     let err = service
         .create_user_defined_function(
+            &crate::test_util::request_context(),
             "rms".to_string(),
             None,
             "$x".to_string(),
@@ -524,6 +560,7 @@ async fn create_propagates_grpc_error() {
 
     let err = service
         .create_user_defined_function(
+            &crate::test_util::request_context(),
             "rms".to_string(),
             None,
             "nonsense(".to_string(),
@@ -572,6 +609,7 @@ async fn update_masks_only_the_provided_fields() {
 
     let updated = service
         .update_user_defined_function(
+            &crate::test_util::request_context(),
             "f1".to_string(),
             UdfUpdate {
                 description: Some("updated".to_string()),
@@ -622,6 +660,7 @@ async fn update_masks_every_provided_field_in_declaration_order() {
 
     service
         .update_user_defined_function(
+            &crate::test_util::request_context(),
             "f1".to_string(),
             UdfUpdate {
                 name: Some("rms_v2".to_string()),
@@ -669,6 +708,7 @@ async fn update_sends_no_version_precondition() {
 
     let updated = service
         .update_user_defined_function(
+            &crate::test_util::request_context(),
             "f1".to_string(),
             UdfUpdate {
                 expression: Some("$x + 1".to_string()),
@@ -709,7 +749,11 @@ async fn update_with_no_fields_sends_an_empty_mask() {
     let (service, _h) = service_with_mock(mock).await;
 
     service
-        .update_user_defined_function("f1".to_string(), UdfUpdate::default())
+        .update_user_defined_function(
+            &crate::test_util::request_context(),
+            "f1".to_string(),
+            UdfUpdate::default(),
+        )
         .await
         .expect("update_user_defined_function failed");
 }
@@ -728,6 +772,7 @@ async fn update_errors_when_response_missing_function() {
 
     let err = service
         .update_user_defined_function(
+            &crate::test_util::request_context(),
             "f1".to_string(),
             UdfUpdate {
                 description: Some("x".to_string()),
@@ -754,6 +799,7 @@ async fn update_propagates_grpc_error() {
 
     let err = service
         .update_user_defined_function(
+            &crate::test_util::request_context(),
             "f1".to_string(),
             UdfUpdate {
                 function_inputs: Some(vec![numeric_input("x")]),
@@ -798,7 +844,11 @@ async fn archive_sets_is_archived_true_through_the_mask() {
     let (service, _h) = service_with_mock(mock).await;
 
     let archived = service
-        .set_user_defined_function_archived("f1".to_string(), true)
+        .set_user_defined_function_archived(
+            &crate::test_util::request_context(),
+            "f1".to_string(),
+            true,
+        )
         .await
         .expect("set_user_defined_function_archived failed");
 
@@ -832,7 +882,11 @@ async fn unarchive_sets_is_archived_false_through_the_mask() {
     let (service, _h) = service_with_mock(mock).await;
 
     let unarchived = service
-        .set_user_defined_function_archived("f2".to_string(), false)
+        .set_user_defined_function_archived(
+            &crate::test_util::request_context(),
+            "f2".to_string(),
+            false,
+        )
         .await
         .expect("set_user_defined_function_archived failed");
 
@@ -849,7 +903,11 @@ async fn set_archived_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .set_user_defined_function_archived("missing".to_string(), true)
+        .set_user_defined_function_archived(
+            &crate::test_util::request_context(),
+            "missing".to_string(),
+            true,
+        )
         .await
         .expect_err("expected error");
 
