@@ -140,7 +140,7 @@ class TdmsUploadService:
         if group_into_components:
             warnings.warn(
                 "`group_into_components` has been renamed to `prefix_channel_with_group` to reflect the"
-                " deprecation of Sift Channel components. `component` will be removed in 1.0.0. "
+                " deprecation of Sift Channel components. `component` will be removed in v0.30.0. "
                 "See docs for more details: https://docs.siftstack.com/docs/glossary#component",
                 FutureWarning,
             )
