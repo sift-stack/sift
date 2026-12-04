@@ -17,9 +17,9 @@ This library follows [semantic versioning](https://semver.org/) and is under act
 
 **Pin to a major version** (e.g., `sift-stack-py~=1.0`) to avoid breaking changes between major releases.
 
-## Sift Client API 
+## Sift Client API
 
-The modern, high-level client library that provides all the ergonomic features missing from the original API. This new client offers intuitive Python interfaces, strong type safety, automatic connection management, and both synchronous and asynchronous support. 
+The modern, high-level client library that provides all the ergonomic features missing from the original API. This new client offers intuitive Python interfaces, strong type safety, automatic connection management, and both synchronous and asynchronous support.
 
 Explore the [**Sift Client API**][sift_client] section for the complete API reference.
 
@@ -37,7 +37,8 @@ Explore the [**Sift Client API**][sift_client] section for the complete API refe
 !!! warning "Deprecation Warning"
 
     The `sift_py` module is deprecated as of **v0.10.0**. Please use `sift_client` if you aren't already.
-    The `sift_py` module will be removed entirely in **v1.0.0**.
+    The `sift_py` module will be removed entirely in **v0.30.0**.
+    To keep using `sift_py`, pin `sift-stack-py<0.30`.
 
 The original low-level Python API that provides direct access to Sift's protocol buffer interfaces.
 
