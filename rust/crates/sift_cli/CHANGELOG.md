@@ -15,6 +15,18 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   file keeps the one from the run whose ID sorts last. Exact copies drop
   silently. When the values differ, the result reports how many timestamps
   that happened at in `conflicting_timestamps`.
+- `search_docs` returns a `url` on docs.siftstack.com for each search hit and
+  each page read. The tool description tells the agent to link that URL when
+  it cites a doc, instead of showing the file path.
+- `preview_rule` rejects a draft rule that does not hold exactly one
+  condition, and tells the agent to preview each condition as its own draft.
+  The backend used to return an internal error for these drafts.
+- `create_rule` and `update_rule` tell the agent to put each condition in its
+  own rule when a rule holds more than one.
+- When a tool stops on a backend error, such as an internal error, rate
+  limiting, a timeout or a permission error, the error includes the backend's
+  own message after the guidance, up to 500 characters. The error data carries
+  it as `backend_message`.
 
 ## [v0.9.1] - November 17, 2026
 
