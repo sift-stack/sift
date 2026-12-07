@@ -7,7 +7,7 @@ use sift_rs::docs::v1::{
 use tokio::task::JoinHandle;
 use tonic::{Response, transport::Server};
 
-use super::SearchDocsParams;
+use super::{SearchDocsParams, doc_url};
 use crate::server::SiftMcpCore;
 
 /// Build a server whose docs RPCs route to a mocked `DocsService` over an
@@ -74,6 +74,10 @@ async fn search_mode_returns_structured_hits() {
     assert_eq!(value["total_scanned"], 7);
     let hit = &value["hits"][0];
     assert_eq!(hit["path"], "documentation/ingest/asset-channels.mdx");
+    assert_eq!(
+        hit["url"],
+        "https://docs.siftstack.com/documentation/ingest/asset-channels"
+    );
     // Hits expose the payload in snake_case, matching read mode.
     assert_eq!(hit["match_line"], 12);
     assert_eq!(hit["total_lines"], 120);
@@ -107,6 +111,10 @@ async fn read_mode_returns_structured_content() {
 
     let value = resp.structured_content.expect("structured content");
     assert_eq!(value["mode"], "read");
+    assert_eq!(
+        value["url"],
+        "https://docs.siftstack.com/documentation/ingest/asset-channels"
+    );
     assert_eq!(value["title"], "Asset Channels");
     assert_eq!(value["total_lines"], 120);
     assert_eq!(value["content"], "1\tHello");
@@ -169,4 +177,30 @@ async fn rejects_neither_query_nor_path() {
         .expect_err("expected INVALID_PARAMS when neither query nor path is set");
 
     assert_eq!(err.code, ErrorCode::INVALID_PARAMS);
+}
+
+#[test]
+fn doc_url_maps_paths_to_published_pages() {
+    let cases = [
+        (
+            "documentation/manage/get-alerted-when-a-limit-is-breached.mdx",
+            "https://docs.siftstack.com/documentation/manage/get-alerted-when-a-limit-is-breached",
+        ),
+        (
+            "api/reference/protocol-buffers/assets.mdx",
+            "https://docs.siftstack.com/api/reference/protocol-buffers/assets",
+        ),
+        (
+            "documentation/analyze/families/overview.md",
+            "https://docs.siftstack.com/documentation/analyze/families/overview",
+        ),
+        (
+            "documentation/get-started/index.mdx",
+            "https://docs.siftstack.com/documentation/get-started",
+        ),
+        ("index.mdx", "https://docs.siftstack.com"),
+    ];
+    for (path, want) in cases {
+        assert_eq!(doc_url(path), want, "path {path}");
+    }
 }

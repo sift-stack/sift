@@ -16,6 +16,26 @@ use crate::{
 #[cfg(test)]
 mod test;
 
+const DOCS_BASE_URL: &str = "https://docs.siftstack.com";
+
+fn doc_url(path: &str) -> String {
+    let page = path.trim_start_matches('/');
+    let page = page
+        .strip_suffix(".mdx")
+        .or_else(|| page.strip_suffix(".md"))
+        .unwrap_or(page);
+    let page = if page == "index" {
+        ""
+    } else {
+        page.strip_suffix("/index").unwrap_or(page)
+    };
+    if page.is_empty() {
+        DOCS_BASE_URL.to_string()
+    } else {
+        format!("{DOCS_BASE_URL}/{page}")
+    }
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct SearchDocsParams {
     /// Keyword query to search the docs (search mode), e.g. `"asset channels CEL"`.
@@ -47,7 +67,7 @@ impl SiftMcpCore {
 
             SEARCH MODE — pass `query` (keywords). Output:
               - `{ \"mode\": \"search\", \"hits\": [DocHit, ...], \"total_scanned\": <int> }`. Each `DocHit` is
-                `{ \"path\", \"title\", \"score\", \"match_line\", \"total_lines\", \"content\" }`. `content` is
+                `{ \"path\", \"url\", \"title\", \"score\", \"match_line\", \"total_lines\", \"content\" }`. `content` is
                 the first page of that doc (the same payload READ MODE returns), each line prefixed with
                 `<line_number>\\t`; `match_line` is the line the `query` matched; `total_lines` is the full
                 page length. `score` ranks relevance (higher is better). Use READ MODE with the hit's `path`
@@ -56,7 +76,7 @@ impl SiftMcpCore {
 
             READ MODE — pass `path` (a path from a search hit, e.g.
             `\"api/reference/protocol-buffers/assets.mdx\"`). Output:
-              - `{ \"mode\": \"read\", \"path\", \"title\", \"total_lines\", \"start_line\", \"content\" }`.
+              - `{ \"mode\": \"read\", \"path\", \"url\", \"title\", \"total_lines\", \"start_line\", \"content\" }`.
                 `content` is the page markdown with each line prefixed by `<line_number>\\t`. For long pages,
                 page through with `index` (1-indexed start line) and `lines` (count) using `total_lines`.
 
@@ -64,6 +84,9 @@ impl SiftMcpCore {
               - `INVALID_PARAMS` if both `query` and `path` are set, if neither is set, or if the docs
                 service rejects the request.
               - `RESOURCE_NOT_FOUND` if `path` does not match a doc page.
+
+            Citing: `url` is the page on docs.siftstack.com. When you cite a doc to the user, link its `url`.
+            Never show `path` to the user; it is only the input for READ MODE.
         ",
         annotations(title = "docs/search_docs", read_only_hint = true)
     )]
@@ -96,6 +119,7 @@ impl SiftMcpCore {
                             .map(|h| {
                                 serde_json::json!({
                                     "path": h.path,
+                                    "url": doc_url(&h.path),
                                     "title": h.title,
                                     "score": h.score,
                                     "match_line": h.match_line,
@@ -121,6 +145,7 @@ impl SiftMcpCore {
                     .map(|resp| {
                         serde_json::json!({
                             "mode": "read",
+                            "url": doc_url(&resp.path),
                             "path": resp.path,
                             "title": resp.title,
                             "total_lines": resp.total_lines,
