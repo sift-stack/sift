@@ -7,6 +7,13 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 
 ### What's New
 
+## [v0.9.2] - December 7, 2026
+
+### What's New
+
+- `sift-cli import csv` and `sift-cli import parquet` accept `--time-format custom`
+  with `--time-format-str` for timestamps in a custom Unix date format, such as
+  `%m-%d-%Y %H:%M:%S`.
 - `get_data` keeps rows in ascending timestamp order when a pull spans more
   than one run. A page that held two runs could return the later run first, so
   timestamps went backwards and the file had extra rows.
@@ -55,9 +62,6 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 - `create_rule` now documents the annotation action, and both rule tools
   refuse a rule without exactly one condition instead of passing on Sift's
   internal error.
-- `sift-cli import csv` and `sift-cli import parquet` accept `--time-format custom`
-  with `--time-format-str` for timestamps in a custom Unix date format, such as
-  `%m-%d-%Y %H:%M:%S`.
 
 ## [v0.9.0] - November 16, 2026
 
