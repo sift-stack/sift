@@ -18,7 +18,7 @@ use crate::service::common::DEFAULT_LIMIT;
 
 fn built_from_json(json: &str) -> spec::BuiltReport {
     let parsed = serde_json::from_str(json).expect("spec should parse");
-    spec::build(parsed).expect("spec should build")
+    spec::ReportSpec::build(parsed).expect("spec should build")
 }
 
 async fn service_with_mock(mock: MockTestReportServiceImpl) -> (TestReportService, JoinHandle<()>) {
@@ -34,7 +34,10 @@ async fn service_with_mock(mock: MockTestReportServiceImpl) -> (TestReportServic
     });
 
     (
-        TestReportService::new(channel, RetryPolicy::default()),
+        TestReportService::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
+            RetryPolicy::default(),
+        ),
         handle,
     )
 }
@@ -65,7 +68,12 @@ async fn list_test_reports_returns_single_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let reports = service
-        .list_test_reports("name == \"nightly\"".to_string(), None, None)
+        .list_test_reports(
+            &crate::test_util::request_context(),
+            "name == \"nightly\"".to_string(),
+            None,
+            None,
+        )
         .await
         .expect("list_test_reports failed")
         .items;
@@ -114,7 +122,12 @@ async fn list_test_reports_paginates_until_token_empty() {
     let (service, _h) = service_with_mock(mock).await;
 
     let reports = service
-        .list_test_reports(String::new(), None, None)
+        .list_test_reports(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
         .await
         .expect("list_test_reports failed")
         .items;
@@ -147,7 +160,12 @@ async fn list_test_reports_respects_limit() {
     let (service, _h) = service_with_mock(mock).await;
 
     let reports = service
-        .list_test_reports(String::new(), None, Some(2))
+        .list_test_reports(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            Some(2),
+        )
         .await
         .expect("list_test_reports failed")
         .items;
@@ -164,7 +182,12 @@ async fn list_test_reports_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .list_test_reports("nope".to_string(), None, None)
+        .list_test_reports(
+            &crate::test_util::request_context(),
+            "nope".to_string(),
+            None,
+            None,
+        )
         .await
         .expect_err("expected error");
 
@@ -199,7 +222,12 @@ async fn list_test_steps_returns_single_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let steps = service
-        .list_test_steps("test_report_id == \"r1\"".to_string(), None, None)
+        .list_test_steps(
+            &crate::test_util::request_context(),
+            "test_report_id == \"r1\"".to_string(),
+            None,
+            None,
+        )
         .await
         .expect("list_test_steps failed")
         .items;
@@ -230,7 +258,12 @@ async fn list_test_measurements_returns_single_page() {
     let (service, _h) = service_with_mock(mock).await;
 
     let measurements = service
-        .list_test_measurements("test_step_id == \"s1\"".to_string(), None, None)
+        .list_test_measurements(
+            &crate::test_util::request_context(),
+            "test_step_id == \"s1\"".to_string(),
+            None,
+            None,
+        )
         .await
         .expect("list_test_measurements failed")
         .items;
@@ -252,7 +285,10 @@ async fn count_test_steps_returns_count() {
     let (service, _h) = service_with_mock(mock).await;
 
     let count = service
-        .count_test_steps("test_report_id == \"r1\" && status == TEST_STATUS_FAILED".to_string())
+        .count_test_steps(
+            &crate::test_util::request_context(),
+            "test_report_id == \"r1\" && status == TEST_STATUS_FAILED".to_string(),
+        )
         .await
         .expect("count_test_steps failed");
 
@@ -268,7 +304,7 @@ async fn count_test_steps_propagates_grpc_error() {
     let (service, _h) = service_with_mock(mock).await;
 
     let err = service
-        .count_test_steps("nope".to_string())
+        .count_test_steps(&crate::test_util::request_context(), "nope".to_string())
         .await
         .expect_err("expected error");
 
@@ -285,7 +321,10 @@ async fn count_test_measurements_returns_count() {
     let (service, _h) = service_with_mock(mock).await;
 
     let count = service
-        .count_test_measurements("passed == false".to_string())
+        .count_test_measurements(
+            &crate::test_util::request_context(),
+            "passed == false".to_string(),
+        )
         .await
         .expect("count_test_measurements failed");
 
@@ -379,7 +418,10 @@ fn build_rejects_wrong_value_count() {
              "steps": [ { "name": "s", "measurements": [ { "name": "m" } ] } ] }"#,
     )
     .unwrap();
-    assert!(spec::build(zero).is_err(), "zero values must be rejected");
+    assert!(
+        spec::ReportSpec::build(zero).is_err(),
+        "zero values must be rejected"
+    );
 
     let two = serde_json::from_str(
         r#"{ "name": "r", "test_system_name": "rig", "test_case": "tc",
@@ -387,7 +429,10 @@ fn build_rejects_wrong_value_count() {
                 { "name": "m", "numeric_value": 1.0, "boolean_value": true } ] } ] }"#,
     )
     .unwrap();
-    assert!(spec::build(two).is_err(), "two values must be rejected");
+    assert!(
+        spec::ReportSpec::build(two).is_err(),
+        "two values must be rejected"
+    );
 }
 
 #[test]
@@ -396,13 +441,13 @@ fn build_rejects_unknown_enum_and_bad_timestamp() {
         r#"{ "name": "r", "test_system_name": "rig", "test_case": "tc", "status": "NOPE" }"#,
     )
     .unwrap();
-    assert!(spec::build(bad_status).is_err());
+    assert!(spec::ReportSpec::build(bad_status).is_err());
 
     let bad_ts = serde_json::from_str(
         r#"{ "name": "r", "test_system_name": "rig", "test_case": "tc", "start_time": "not-a-time" }"#,
     )
     .unwrap();
-    assert!(spec::build(bad_ts).is_err());
+    assert!(spec::ReportSpec::build(bad_ts).is_err());
 }
 
 #[test]
@@ -410,7 +455,7 @@ fn build_rejects_empty_required_field() {
     let empty_name =
         serde_json::from_str(r#"{ "name": "", "test_system_name": "rig", "test_case": "tc" }"#)
             .unwrap();
-    assert!(spec::build(empty_name).is_err());
+    assert!(spec::ReportSpec::build(empty_name).is_err());
 }
 
 // --- create_test_report (composite orchestration against the mock) ---
@@ -475,7 +520,7 @@ async fn create_test_report_creates_tree_in_order() {
     );
 
     let created = service
-        .create_test_report(built)
+        .create_test_report(&crate::test_util::request_context(), built)
         .await
         .expect("create_test_report failed");
 
@@ -506,7 +551,7 @@ async fn create_test_report_surfaces_report_id_on_step_failure() {
     );
 
     let err = service
-        .create_test_report(built)
+        .create_test_report(&crate::test_util::request_context(), built)
         .await
         .expect_err("expected step failure");
 
@@ -539,7 +584,7 @@ async fn append_test_measurements_sets_ids_and_batches() {
 
     let (service, _h) = service_with_mock(mock).await;
 
-    let measurements = spec::build_measurements(
+    let measurements = spec::ReportSpec::build_measurements(
         serde_json::from_str(
             r#"[
                 { "name": "v", "numeric_value": 1.0 },
@@ -551,7 +596,12 @@ async fn append_test_measurements_sets_ids_and_batches() {
     .expect("measurements should build");
 
     let created = service
-        .append_test_measurements("r9".to_string(), "s9".to_string(), measurements)
+        .append_test_measurements(
+            &crate::test_util::request_context(),
+            "r9".to_string(),
+            "s9".to_string(),
+            measurements,
+        )
         .await
         .expect("append_test_measurements failed");
 
@@ -566,13 +616,18 @@ async fn append_test_measurements_propagates_grpc_error() {
 
     let (service, _h) = service_with_mock(mock).await;
 
-    let measurements = spec::build_measurements(
+    let measurements = spec::ReportSpec::build_measurements(
         serde_json::from_str(r#"[ { "name": "v", "numeric_value": 1.0 } ]"#).unwrap(),
     )
     .unwrap();
 
     let err = service
-        .append_test_measurements("r9".to_string(), "missing".to_string(), measurements)
+        .append_test_measurements(
+            &crate::test_util::request_context(),
+            "r9".to_string(),
+            "missing".to_string(),
+            measurements,
+        )
         .await
         .expect_err("expected error");
 
@@ -584,33 +639,31 @@ async fn append_test_measurements_propagates_grpc_error() {
 
 #[test]
 fn normalize_enum_filter_rewrites_canonical_names_to_short_form() {
-    use super::normalize_enum_filter;
-
     assert_eq!(
-        normalize_enum_filter("status == \"TEST_STATUS_FAILED\""),
+        TestReportService::normalize_enum_filter("status == \"TEST_STATUS_FAILED\""),
         "status == \"failed\""
     );
     assert_eq!(
-        normalize_enum_filter("status == \"TEST_STATUS_IN_PROGRESS\""),
+        TestReportService::normalize_enum_filter("status == \"TEST_STATUS_IN_PROGRESS\""),
         "status == \"in_progress\""
     );
     assert_eq!(
-        normalize_enum_filter("step_type == \"TEST_STEP_TYPE_ACTION\""),
+        TestReportService::normalize_enum_filter("step_type == \"TEST_STEP_TYPE_ACTION\""),
         "step_type == \"action\""
     );
     assert_eq!(
-        normalize_enum_filter("measurement_type == \"TEST_MEASUREMENT_TYPE_DOUBLE\""),
+        TestReportService::normalize_enum_filter(
+            "measurement_type == \"TEST_MEASUREMENT_TYPE_DOUBLE\""
+        ),
         "measurement_type == \"double\""
     );
 }
 
 #[test]
 fn normalize_enum_filter_handles_compound_and_already_short_filters() {
-    use super::normalize_enum_filter;
-
     // Multiple enum values in one expression are each rewritten.
     assert_eq!(
-        normalize_enum_filter(
+        TestReportService::normalize_enum_filter(
             "test_report_id == \"r1\" && status == \"TEST_STATUS_FAILED\" \
              && step_type == \"TEST_STEP_TYPE_GROUP\""
         ),
@@ -619,24 +672,22 @@ fn normalize_enum_filter_handles_compound_and_already_short_filters() {
 
     // The short form the backend already accepts is left untouched.
     assert_eq!(
-        normalize_enum_filter("status == \"failed\""),
+        TestReportService::normalize_enum_filter("status == \"failed\""),
         "status == \"failed\""
     );
 }
 
 #[test]
 fn normalize_enum_filter_leaves_unrelated_values_intact() {
-    use super::normalize_enum_filter;
-
     // Identifiers, operators, and ordinary string values are not enum values and stay verbatim.
     assert_eq!(
-        normalize_enum_filter("name == \"nightly\" && passed == false"),
+        TestReportService::normalize_enum_filter("name == \"nightly\" && passed == false"),
         "name == \"nightly\" && passed == false"
     );
 
     // A prefix with no suffix is not a valid enum value and is left alone.
     assert_eq!(
-        normalize_enum_filter("name == \"TEST_STATUS_\""),
+        TestReportService::normalize_enum_filter("name == \"TEST_STATUS_\""),
         "name == \"TEST_STATUS_\""
     );
 }
@@ -651,7 +702,10 @@ async fn count_test_steps_forwards_short_enum_form() {
     let (service, _h) = service_with_mock(mock).await;
 
     let count = service
-        .count_test_steps("status == \"TEST_STATUS_FAILED\"".to_string())
+        .count_test_steps(
+            &crate::test_util::request_context(),
+            "status == \"TEST_STATUS_FAILED\"".to_string(),
+        )
         .await
         .expect("count_test_steps failed");
 

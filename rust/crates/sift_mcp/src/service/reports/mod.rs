@@ -1,8 +1,9 @@
-use crate::grpc::GrpcChannel;
+use crate::grpc::GrpcChannelProvider;
 use crate::policy::{RetryPolicy, once, with_retry};
 use crate::service::common;
 use anyhow::{Context, Result, anyhow};
 use pbjson_types::FieldMask;
+use rmcp::{RoleServer, service::RequestContext};
 use sift_rs::{
     common::r#type::v1::{
         ClientKeys, Ids, ResourceIdentifier, ResourceIdentifiers, resource_identifier,
@@ -20,9 +21,16 @@ use sift_rs::{
         rule_evaluation_service_client::RuleEvaluationServiceClient,
     },
 };
+use std::sync::Arc;
 
 #[cfg(test)]
 mod test;
+
+#[derive(Clone)]
+pub struct ReportService {
+    channel_provider: Arc<dyn GrpcChannelProvider>,
+    policy: RetryPolicy,
+}
 
 #[allow(clippy::enum_variant_names)]
 pub enum RuleIdentifier {
@@ -43,19 +51,17 @@ pub struct CreateReportOutput {
     pub created_annotation_count: i32,
 }
 
-#[derive(Clone)]
-pub struct ReportService {
-    channel: GrpcChannel,
-    policy: RetryPolicy,
-}
-
 impl ReportService {
-    pub fn new(channel: GrpcChannel, policy: RetryPolicy) -> Self {
-        Self { channel, policy }
+    pub fn new(channel_provider: Arc<dyn GrpcChannelProvider>, policy: RetryPolicy) -> Self {
+        Self {
+            channel_provider,
+            policy,
+        }
     }
 
     pub async fn list_reports(
         &self,
+        context: &RequestContext<RoleServer>,
         filter: String,
         order_by: Option<String>,
         limit: Option<u32>,
@@ -70,14 +76,14 @@ impl ReportService {
         let organization_id = organization_id.unwrap_or_default();
 
         loop {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let filter = filter.clone();
             let order_by = order_by.clone();
             let organization_id = organization_id.clone();
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let channel = channel.clone();
+                let channel = channel_provider.get(context);
                 let filter = filter.clone();
                 let order_by = order_by.clone();
                 let organization_id = organization_id.clone();
@@ -121,6 +127,7 @@ impl ReportService {
 
     pub async fn list_report_rule_summaries(
         &self,
+        context: &RequestContext<RoleServer>,
         report_id: String,
         filter: String,
         order_by: Option<String>,
@@ -134,14 +141,14 @@ impl ReportService {
         let order_by = order_by.unwrap_or_default();
 
         loop {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let report_id = report_id.clone();
             let filter = filter.clone();
             let order_by = order_by.clone();
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let channel = channel.clone();
+                let channel = channel_provider.get(context);
                 let report_id = report_id.clone();
                 let filter = filter.clone();
                 let order_by = order_by.clone();
@@ -183,8 +190,10 @@ impl ReportService {
         Ok(results)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn create_report(
         &self,
+        context: &RequestContext<RoleServer>,
         organization_id: Option<String>,
         run_id: String,
         name: String,
@@ -239,9 +248,9 @@ impl ReportService {
             ..Default::default()
         };
 
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = once(move || async move {
-            let mut client = RuleEvaluationServiceClient::new(channel);
+            let mut client = RuleEvaluationServiceClient::new(channel_provider.get(context));
             client
                 .evaluate_rules(evaluate_request)
                 .await
@@ -259,11 +268,11 @@ impl ReportService {
 
         let metadata_update = (!metadata.is_empty()).then_some(metadata);
         if description.is_some() || metadata_update.is_some() {
-            self.update_report_fields(report_id.clone(), description, metadata_update)
+            self.update_report_fields(context, report_id.clone(), description, metadata_update)
                 .await?;
         }
 
-        let report = self.get_report(report_id).await?;
+        let report = self.get_report(context, report_id).await?;
 
         Ok(CreateReportOutput {
             report,
@@ -274,16 +283,18 @@ impl ReportService {
 
     pub async fn update_report(
         &self,
+        context: &RequestContext<RoleServer>,
         report_id: String,
         metadata: Vec<MetadataValue>,
     ) -> Result<Report> {
-        self.update_report_fields(report_id.clone(), None, Some(metadata))
+        self.update_report_fields(context, report_id.clone(), None, Some(metadata))
             .await?;
-        self.get_report(report_id).await
+        self.get_report(context, report_id).await
     }
 
     async fn update_report_fields(
         &self,
+        context: &RequestContext<RoleServer>,
         report_id: String,
         description: Option<String>,
         metadata: Option<Vec<MetadataValue>>,
@@ -303,9 +314,9 @@ impl ReportService {
             paths.push("metadata".to_string());
         }
 
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let report = report.clone();
             let paths = paths.clone();
             async move {
@@ -325,10 +336,14 @@ impl ReportService {
         Ok(())
     }
 
-    async fn get_report(&self, report_id: String) -> Result<Report> {
-        let channel = self.channel.clone();
+    async fn get_report(
+        &self,
+        context: &RequestContext<RoleServer>,
+        report_id: String,
+    ) -> Result<Report> {
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let report_id = report_id.clone();
             async move {
                 let mut client = ReportServiceClient::new(channel);

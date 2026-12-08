@@ -1,10 +1,12 @@
-use crate::grpc::GrpcChannel;
+use crate::grpc::GrpcChannelProvider;
 use crate::policy::{RetryPolicy, with_retry};
 use anyhow::{Context, Result};
+use rmcp::{RoleServer, service::RequestContext};
 use sift_rs::docs::v1::{
     ReadDocRequest, ReadDocResponse, SearchDocsRequest, SearchDocsResponse,
     docs_service_client::DocsServiceClient,
 };
+use std::sync::Arc;
 
 #[cfg(test)]
 mod test;
@@ -13,17 +15,21 @@ mod test;
 /// Auth rides the shared gRPC channel, so this needs nothing beyond the channel.
 #[derive(Clone)]
 pub struct DocsService {
-    channel: GrpcChannel,
+    channel_provider: Arc<dyn GrpcChannelProvider>,
     policy: RetryPolicy,
 }
 
 impl DocsService {
-    pub fn new(channel: GrpcChannel, policy: RetryPolicy) -> Self {
-        Self { channel, policy }
+    pub fn new(channel_provider: Arc<dyn GrpcChannelProvider>, policy: RetryPolicy) -> Self {
+        Self {
+            channel_provider,
+            policy,
+        }
     }
 
     pub async fn search_docs(
         &self,
+        context: &RequestContext<RoleServer>,
         query: String,
         max_results: Option<u32>,
     ) -> Result<SearchDocsResponse> {
@@ -31,9 +37,9 @@ impl DocsService {
         // default of 10 hits and hard cap of 25.
         let max_results = max_results.unwrap_or(0) as i32;
 
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let query = query.clone();
             async move {
                 let mut client = DocsServiceClient::new(channel);
@@ -49,6 +55,7 @@ impl DocsService {
 
     pub async fn read_doc(
         &self,
+        context: &RequestContext<RoleServer>,
         path: String,
         offset: Option<u32>,
         limit: Option<u32>,
@@ -58,9 +65,9 @@ impl DocsService {
         let offset = offset.unwrap_or(0) as i32;
         let limit = limit.unwrap_or(0) as i32;
 
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let path = path.clone();
             async move {
                 let mut client = DocsServiceClient::new(channel);

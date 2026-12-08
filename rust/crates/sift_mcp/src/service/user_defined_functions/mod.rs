@@ -1,8 +1,9 @@
-use crate::grpc::GrpcChannel;
+use crate::grpc::GrpcChannelProvider;
 use crate::policy::{RetryPolicy, once, with_retry};
 use crate::service::common;
 use anyhow::{Context, Result, anyhow};
 use pbjson_types::FieldMask;
+use rmcp::{RoleServer, service::RequestContext};
 use sift_rs::{
     common::r#type::v1::{FunctionInput, UserDefinedFunction},
     metadata::v1::MetadataValue,
@@ -14,9 +15,16 @@ use sift_rs::{
         user_defined_function_service_client::UserDefinedFunctionServiceClient,
     },
 };
+use std::sync::Arc;
 
 #[cfg(test)]
 mod test;
+
+#[derive(Clone)]
+pub struct UserDefinedFunctionService {
+    channel_provider: Arc<dyn GrpcChannelProvider>,
+    policy: RetryPolicy,
+}
 
 /// A partial set of changes to apply to an existing user defined function.
 /// `None` means "leave unchanged" — only the fields set here reach the update
@@ -32,20 +40,18 @@ pub struct UdfUpdate {
     pub metadata: Option<Vec<MetadataValue>>,
 }
 
-#[derive(Clone)]
-pub struct UserDefinedFunctionService {
-    channel: GrpcChannel,
-    policy: RetryPolicy,
-}
-
 impl UserDefinedFunctionService {
-    pub fn new(channel: GrpcChannel, policy: RetryPolicy) -> Self {
-        Self { channel, policy }
+    pub fn new(channel_provider: Arc<dyn GrpcChannelProvider>, policy: RetryPolicy) -> Self {
+        Self {
+            channel_provider,
+            policy,
+        }
     }
 
     /// Lists the latest version of each user defined function.
     pub async fn list_user_defined_functions(
         &self,
+        context: &RequestContext<RoleServer>,
         filter: String,
         order_by: Option<String>,
         limit: Option<u32>,
@@ -59,13 +65,13 @@ impl UserDefinedFunctionService {
         let order_by = order_by.unwrap_or_default();
 
         loop {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let filter = filter.clone();
             let order_by = order_by.clone();
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let channel = channel.clone();
+                let channel = channel_provider.get(context);
                 let filter = filter.clone();
                 let order_by = order_by.clone();
                 let token = token.clone();
@@ -119,6 +125,7 @@ impl UserDefinedFunctionService {
     /// non-empty; the proto ignores `name` when the id is present.
     pub async fn list_user_defined_function_versions(
         &self,
+        context: &RequestContext<RoleServer>,
         user_defined_function_id: String,
         name: String,
         filter: String,
@@ -134,7 +141,7 @@ impl UserDefinedFunctionService {
         let order_by = order_by.unwrap_or_default();
 
         loop {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let user_defined_function_id = user_defined_function_id.clone();
             let name = name.clone();
             let filter = filter.clone();
@@ -142,7 +149,7 @@ impl UserDefinedFunctionService {
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let channel = channel.clone();
+                let channel = channel_provider.get(context);
                 let user_defined_function_id = user_defined_function_id.clone();
                 let name = name.clone();
                 let filter = filter.clone();
@@ -198,8 +205,10 @@ impl UserDefinedFunctionService {
     }
 
     /// Creates a user defined function at version 1 and returns it.
+    #[allow(clippy::too_many_arguments)]
     pub async fn create_user_defined_function(
         &self,
+        context: &RequestContext<RoleServer>,
         name: String,
         description: Option<String>,
         expression: String,
@@ -207,10 +216,10 @@ impl UserDefinedFunctionService {
         user_notes: Option<String>,
         metadata: Vec<MetadataValue>,
     ) -> Result<UserDefinedFunction> {
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
 
         let resp = once(move || async move {
-            let mut client = UserDefinedFunctionServiceClient::new(channel);
+            let mut client = UserDefinedFunctionServiceClient::new(channel_provider.get(context));
             client
                 .create_user_defined_function(CreateUserDefinedFunctionRequest {
                     name,
@@ -242,11 +251,12 @@ impl UserDefinedFunctionService {
     /// fields — never a version read earlier by the caller.
     pub async fn update_user_defined_function(
         &self,
+        context: &RequestContext<RoleServer>,
         user_defined_function_id: String,
         changes: UdfUpdate,
     ) -> Result<UserDefinedFunction> {
         let user_notes = self
-            .get_user_defined_function(user_defined_function_id.clone())
+            .get_user_defined_function(context, user_defined_function_id.clone())
             .await?
             .user_notes;
         let mut function = UserDefinedFunction {
@@ -285,18 +295,19 @@ impl UserDefinedFunctionService {
             paths.push("metadata".to_string());
         }
 
-        self.send_update(function, paths).await
+        self.send_update(context, function, paths).await
     }
 
     /// Archives or unarchives a user defined function. There is no dedicated
     /// archive RPC: the proto sets `is_archived` through the update mask.
     pub async fn set_user_defined_function_archived(
         &self,
+        context: &RequestContext<RoleServer>,
         user_defined_function_id: String,
         is_archived: bool,
     ) -> Result<UserDefinedFunction> {
         let user_notes = self
-            .get_user_defined_function(user_defined_function_id.clone())
+            .get_user_defined_function(context, user_defined_function_id.clone())
             .await?
             .user_notes;
         let function = UserDefinedFunction {
@@ -306,17 +317,18 @@ impl UserDefinedFunctionService {
             ..Default::default()
         };
 
-        self.send_update(function, vec!["is_archived".to_string()])
+        self.send_update(context, function, vec!["is_archived".to_string()])
             .await
     }
 
     async fn get_user_defined_function(
         &self,
+        context: &RequestContext<RoleServer>,
         user_defined_function_id: String,
     ) -> Result<UserDefinedFunction> {
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let user_defined_function_id = user_defined_function_id.clone();
             async move {
                 let mut client = UserDefinedFunctionServiceClient::new(channel);
@@ -338,12 +350,13 @@ impl UserDefinedFunctionService {
 
     async fn send_update(
         &self,
+        context: &RequestContext<RoleServer>,
         function: UserDefinedFunction,
         paths: Vec<String>,
     ) -> Result<UserDefinedFunction> {
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let function = function.clone();
             let paths = paths.clone();
             async move {

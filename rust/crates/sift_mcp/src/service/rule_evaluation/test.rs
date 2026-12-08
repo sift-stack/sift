@@ -30,7 +30,10 @@ async fn service_with_mock(
     });
 
     (
-        RuleEvaluationService::new(channel, RetryPolicy::default()),
+        RuleEvaluationService::new(
+            crate::SimpleGrpcChannelProvider::shared(channel),
+            RetryPolicy::default(),
+        ),
         handle,
     )
 }
@@ -68,6 +71,7 @@ async fn preview_rule_builds_saved_rule_request() {
 
     let resp = service
         .preview_rule(
+            &crate::test_util::request_context(),
             "run-1".to_string(),
             PreviewRuleSource::SavedRuleId("rule-1".to_string()),
             None,
@@ -111,6 +115,7 @@ async fn preview_rule_builds_draft_rule_config_request() {
 
     let resp = service
         .preview_rule(
+            &crate::test_util::request_context(),
             "run-1".to_string(),
             PreviewRuleSource::DraftRuleConfig(Box::new(draft)),
             None,
@@ -132,6 +137,7 @@ async fn preview_rule_propagates_grpc_error() {
 
     let err = service
         .preview_rule(
+            &crate::test_util::request_context(),
             "run-1".to_string(),
             PreviewRuleSource::SavedRuleId("rule-1".to_string()),
             None,

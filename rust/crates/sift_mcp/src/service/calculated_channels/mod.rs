@@ -1,8 +1,9 @@
-use crate::grpc::GrpcChannel;
+use crate::grpc::GrpcChannelProvider;
 use crate::policy::{RetryPolicy, once, with_retry};
 use crate::service::common;
 use anyhow::{Context, Result, anyhow, bail};
 use pbjson_types::FieldMask;
+use rmcp::{RoleServer, service::RequestContext};
 use sift_rs::{
     calculated_channels::{
         v1::ExpressionRequest,
@@ -27,9 +28,20 @@ use sift_rs::{
     },
     metadata::v1::MetadataValue,
 };
+use std::sync::Arc;
 
 #[cfg(test)]
 mod test;
+
+const UNKNOWN_NAME_REASON: &str = "no active saved calculated channel has this name";
+const INAPPLICABLE_REASON: &str = "does not apply to this asset: the asset is outside its asset scope or lacks a channel its \
+     expression references";
+
+#[derive(Clone)]
+pub struct CalculatedChannelService {
+    channel_provider: Arc<dyn GrpcChannelProvider>,
+    policy: RetryPolicy,
+}
 
 /// A full calculated channel definition to create. The caller guarantees the
 /// asset scope is unambiguous: either `all_assets` is set, or `asset_ids` /
@@ -64,24 +76,6 @@ pub struct CalculatedChannelUpdate {
     pub asset_ids: Option<Vec<String>>,
     pub tag_ids: Option<Vec<String>>,
     pub user_notes: Option<String>,
-}
-
-impl CalculatedChannelUpdate {
-    /// Whether any *maskable* field is set. `user_notes` is deliberately not
-    /// counted: it rides on the request rather than the update mask, so on its
-    /// own it produces an empty mask — a no-op the caller would mistake for a
-    /// new version.
-    pub fn is_empty(&self) -> bool {
-        self.name.is_none()
-            && self.description.is_none()
-            && self.units.is_none()
-            && self.metadata.is_none()
-            && self.expression.is_none()
-            && self.expression_channel_references.is_none()
-            && self.all_assets.is_none()
-            && self.asset_ids.is_none()
-            && self.tag_ids.is_none()
-    }
 }
 
 /// The result of a create or update write: the stored calculated channel plus
@@ -130,23 +124,17 @@ pub struct DraftExpression {
     pub channel_references: Vec<CalculatedChannelAbstractChannelReference>,
 }
 
-const UNKNOWN_NAME_REASON: &str = "no active saved calculated channel has this name";
-const INAPPLICABLE_REASON: &str = "does not apply to this asset: the asset is outside its asset scope or lacks a channel its \
-     expression references";
-
-#[derive(Clone)]
-pub struct CalculatedChannelService {
-    channel: GrpcChannel,
-    policy: RetryPolicy,
-}
-
 impl CalculatedChannelService {
-    pub fn new(channel: GrpcChannel, policy: RetryPolicy) -> Self {
-        Self { channel, policy }
+    pub fn new(channel_provider: Arc<dyn GrpcChannelProvider>, policy: RetryPolicy) -> Self {
+        Self {
+            channel_provider,
+            policy,
+        }
     }
 
     pub async fn list_calculated_channels(
         &self,
+        context: &RequestContext<RoleServer>,
         filter: String,
         order_by: Option<String>,
         limit: Option<u32>,
@@ -160,13 +148,13 @@ impl CalculatedChannelService {
         let order_by = order_by.unwrap_or_default();
 
         loop {
-            let grpc_channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let filter = filter.clone();
             let order_by = order_by.clone();
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let grpc_channel = grpc_channel.clone();
+                let grpc_channel = channel_provider.get(context);
                 let filter = filter.clone();
                 let order_by = order_by.clone();
                 let token = token.clone();
@@ -220,6 +208,7 @@ impl CalculatedChannelService {
     /// a full [`CalculatedChannel`] snapshot, not a reduced version record.
     pub async fn list_calculated_channel_versions(
         &self,
+        context: &RequestContext<RoleServer>,
         calculated_channel_id: String,
         filter: String,
         order_by: Option<String>,
@@ -234,14 +223,14 @@ impl CalculatedChannelService {
         let order_by = order_by.unwrap_or_default();
 
         loop {
-            let grpc_channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let calculated_channel_id = calculated_channel_id.clone();
             let filter = filter.clone();
             let order_by = order_by.clone();
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let grpc_channel = grpc_channel.clone();
+                let grpc_channel = channel_provider.get(context);
                 let calculated_channel_id = calculated_channel_id.clone();
                 let filter = filter.clone();
                 let order_by = order_by.clone();
@@ -307,6 +296,7 @@ impl CalculatedChannelService {
     /// result silently.
     pub async fn resolve_calculated_channels(
         &self,
+        context: &RequestContext<RoleServer>,
         names: Vec<String>,
         drafts: Vec<DraftExpression>,
         asset_id: String,
@@ -325,6 +315,7 @@ impl CalculatedChannelService {
                 .join(", ");
             let stored = self
                 .list_calculated_channels(
+                    context,
                     format!(
                         "is_archived == false && asset_id == \"{}\" && name in [{quoted}]",
                         common::cel_escape(&asset_id),
@@ -418,9 +409,9 @@ impl CalculatedChannelService {
             })
             .collect::<Vec<_>>();
 
-        let grpc_channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = with_retry(&self.policy, move || {
-            let grpc_channel = grpc_channel.clone();
+            let grpc_channel = channel_provider.get(context);
             let requests = requests.clone();
             async move {
                 let mut client = CalculatedChannelServiceClient::new(grpc_channel);
@@ -502,6 +493,7 @@ impl CalculatedChannelService {
 
     pub async fn create_calculated_channel(
         &self,
+        context: &RequestContext<RoleServer>,
         new: NewCalculatedChannel,
     ) -> Result<CalculatedChannelWrite> {
         let NewCalculatedChannel {
@@ -520,7 +512,7 @@ impl CalculatedChannelService {
 
         let configuration = CalculatedChannelConfiguration {
             asset_configuration: Some(CalculatedChannelAssetConfiguration {
-                asset_scope: Some(asset_scope(all_assets, asset_ids, tag_ids)),
+                asset_scope: Some(Self::asset_scope(all_assets, asset_ids, tag_ids)),
             }),
             query_configuration: Some(CalculatedChannelQueryConfiguration {
                 query: Some(Query::Sel(Sel {
@@ -540,9 +532,9 @@ impl CalculatedChannelService {
             metadata,
         };
 
-        let grpc_channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = once(move || async move {
-            let mut client = CalculatedChannelServiceClient::new(grpc_channel);
+            let mut client = CalculatedChannelServiceClient::new(channel_provider.get(context));
             client
                 .create_calculated_channel(request)
                 .await
@@ -568,11 +560,12 @@ impl CalculatedChannelService {
     /// fields the caller set are named in the update mask.
     pub async fn update_calculated_channel(
         &self,
+        context: &RequestContext<RoleServer>,
         calculated_channel_id: String,
         changes: CalculatedChannelUpdate,
     ) -> Result<CalculatedChannelWrite> {
         let mut channel = self
-            .get_calculated_channel(calculated_channel_id.clone())
+            .get_calculated_channel(context, calculated_channel_id.clone())
             .await?
             .ok_or_else(|| {
                 tonic::Status::not_found(format!(
@@ -616,7 +609,7 @@ impl CalculatedChannelService {
         let mut configuration = channel.calculated_channel_configuration.unwrap_or_default();
 
         if expression.is_some() || expression_channel_references.is_some() {
-            let mut sel = current_sel(&configuration);
+            let mut sel = Self::current_sel(&configuration);
             if let Some(v) = expression {
                 sel.expression = v;
             }
@@ -633,7 +626,7 @@ impl CalculatedChannelService {
             let scope = match all_assets {
                 Some(true) => AssetScope::AllAssets(true),
                 _ => {
-                    let mut selection = current_selection(&configuration);
+                    let mut selection = Self::current_selection(&configuration);
                     if let Some(v) = asset_ids {
                         selection.asset_ids = v;
                     }
@@ -651,12 +644,13 @@ impl CalculatedChannelService {
 
         channel.calculated_channel_configuration = Some(configuration);
 
-        self.send_update(channel, paths, user_notes).await
+        self.send_update(context, channel, paths, user_notes).await
     }
 
     /// Archives a calculated channel through the `is_archived` update mask.
     pub async fn archive_calculated_channel(
         &self,
+        context: &RequestContext<RoleServer>,
         calculated_channel_id: String,
     ) -> Result<CalculatedChannelWrite> {
         let channel = CalculatedChannel {
@@ -665,7 +659,7 @@ impl CalculatedChannelService {
             ..Default::default()
         };
 
-        self.send_update(channel, vec!["is_archived".to_string()], None)
+        self.send_update(context, channel, vec!["is_archived".to_string()], None)
             .await
             .context("failed to archive calculated channel")
     }
@@ -673,6 +667,7 @@ impl CalculatedChannelService {
     /// Unarchives a calculated channel through the `is_archived` update mask.
     pub async fn unarchive_calculated_channel(
         &self,
+        context: &RequestContext<RoleServer>,
         calculated_channel_id: String,
     ) -> Result<CalculatedChannelWrite> {
         let channel = CalculatedChannel {
@@ -681,7 +676,7 @@ impl CalculatedChannelService {
             ..Default::default()
         };
 
-        self.send_update(channel, vec!["is_archived".to_string()], None)
+        self.send_update(context, channel, vec!["is_archived".to_string()], None)
             .await
             .context("failed to unarchive calculated channel")
     }
@@ -691,12 +686,13 @@ impl CalculatedChannelService {
     /// filtered by id covers the read case.
     async fn get_calculated_channel(
         &self,
+        context: &RequestContext<RoleServer>,
         calculated_channel_id: String,
     ) -> Result<Option<CalculatedChannel>> {
-        let grpc_channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
 
         let resp = with_retry(&self.policy, move || {
-            let grpc_channel = grpc_channel.clone();
+            let grpc_channel = channel_provider.get(context);
             let calculated_channel_id = calculated_channel_id.clone();
             async move {
                 let mut client = CalculatedChannelServiceClient::new(grpc_channel);
@@ -719,13 +715,14 @@ impl CalculatedChannelService {
 
     async fn send_update(
         &self,
+        context: &RequestContext<RoleServer>,
         channel: CalculatedChannel,
         paths: Vec<String>,
         user_notes: Option<String>,
     ) -> Result<CalculatedChannelWrite> {
-        let grpc_channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = with_retry(&self.policy, move || {
-            let grpc_channel = grpc_channel.clone();
+            let grpc_channel = channel_provider.get(context);
             let channel = channel.clone();
             let paths = paths.clone();
             let user_notes = user_notes.clone();
@@ -753,39 +750,57 @@ impl CalculatedChannelService {
             inapplicable_assets: resp.inapplicable_assets,
         })
     }
-}
 
-/// Build the asset scope oneof from the flat inputs the tool validated.
-fn asset_scope(all_assets: bool, asset_ids: Vec<String>, tag_ids: Vec<String>) -> AssetScope {
-    if all_assets {
-        AssetScope::AllAssets(true)
-    } else {
-        AssetScope::Selection(AssetSelection { asset_ids, tag_ids })
+    /// Build the asset scope oneof from the flat inputs the tool validated.
+    fn asset_scope(all_assets: bool, asset_ids: Vec<String>, tag_ids: Vec<String>) -> AssetScope {
+        if all_assets {
+            AssetScope::AllAssets(true)
+        } else {
+            AssetScope::Selection(AssetSelection { asset_ids, tag_ids })
+        }
+    }
+
+    /// The stored SEL query, or an empty one when the channel carries no query
+    /// configuration yet.
+    fn current_sel(configuration: &CalculatedChannelConfiguration) -> Sel {
+        match configuration
+            .query_configuration
+            .as_ref()
+            .and_then(|q| q.query.as_ref())
+        {
+            Some(Query::Sel(sel)) => sel.clone(),
+            None => Sel::default(),
+        }
+    }
+
+    /// The stored asset selection, or an empty one when the channel is scoped to
+    /// all assets or carries no asset configuration yet.
+    fn current_selection(configuration: &CalculatedChannelConfiguration) -> AssetSelection {
+        match configuration
+            .asset_configuration
+            .as_ref()
+            .and_then(|a| a.asset_scope.as_ref())
+        {
+            Some(AssetScope::Selection(selection)) => selection.clone(),
+            _ => AssetSelection::default(),
+        }
     }
 }
 
-/// The stored SEL query, or an empty one when the channel carries no query
-/// configuration yet.
-fn current_sel(configuration: &CalculatedChannelConfiguration) -> Sel {
-    match configuration
-        .query_configuration
-        .as_ref()
-        .and_then(|q| q.query.as_ref())
-    {
-        Some(Query::Sel(sel)) => sel.clone(),
-        None => Sel::default(),
-    }
-}
-
-/// The stored asset selection, or an empty one when the channel is scoped to
-/// all assets or carries no asset configuration yet.
-fn current_selection(configuration: &CalculatedChannelConfiguration) -> AssetSelection {
-    match configuration
-        .asset_configuration
-        .as_ref()
-        .and_then(|a| a.asset_scope.as_ref())
-    {
-        Some(AssetScope::Selection(selection)) => selection.clone(),
-        _ => AssetSelection::default(),
+impl CalculatedChannelUpdate {
+    /// Whether any *maskable* field is set. `user_notes` is deliberately not
+    /// counted: it rides on the request rather than the update mask, so on its
+    /// own it produces an empty mask — a no-op the caller would mistake for a
+    /// new version.
+    pub fn is_empty(&self) -> bool {
+        self.name.is_none()
+            && self.description.is_none()
+            && self.units.is_none()
+            && self.metadata.is_none()
+            && self.expression.is_none()
+            && self.expression_channel_references.is_none()
+            && self.all_assets.is_none()
+            && self.asset_ids.is_none()
+            && self.tag_ids.is_none()
     }
 }

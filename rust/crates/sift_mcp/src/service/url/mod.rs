@@ -20,6 +20,11 @@ const VALUE_ENCODE_SET: &percent_encoding::AsciiSet = &percent_encoding::NON_ALP
     .remove(b'~')
     .remove(b':');
 
+#[derive(Clone)]
+pub struct UrlService {
+    app_uri: String,
+}
+
 #[derive(Debug, Default)]
 pub struct ExploreUrlRequest {
     pub asset_ids: Option<Vec<String>>,
@@ -29,11 +34,6 @@ pub struct ExploreUrlRequest {
     pub start_time_unix_nanos: Option<i64>,
     pub end_time_unix_nanos: Option<i64>,
     pub include_assets_and_runs: bool,
-}
-
-#[derive(Clone)]
-pub struct UrlService {
-    app_uri: String,
 }
 
 impl UrlService {
@@ -106,30 +106,30 @@ impl UrlService {
         let mut query = String::from("method=single");
         if let Some(v) = asset_ids.as_ref().filter(|v| !v.is_empty()) {
             query.push_str("&assets=");
-            query.push_str(&join_encoded(v));
+            query.push_str(&Self::join_encoded(v));
         }
         if let Some(v) = run_ids.as_ref().filter(|v| !v.is_empty()) {
             query.push_str("&runs=");
-            query.push_str(&join_encoded(v));
+            query.push_str(&Self::join_encoded(v));
         }
         if let Some(v) = channels.as_ref().filter(|v| !v.is_empty()) {
             query.push_str("&channels=");
-            query.push_str(&join_encoded(v));
+            query.push_str(&Self::join_encoded(v));
         }
         if let Some(p) = panel_type {
             query.push_str("&panelType=");
-            query.push_str(&encode_value(&p));
+            query.push_str(&Self::encode_value(&p));
         }
         if let Some(start) = start_time_unix_nanos {
             query.push_str("&startTime=");
-            query.push_str(&encode_value(
+            query.push_str(&Self::encode_value(
                 &chrono::DateTime::from_timestamp_nanos(start)
                     .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
             ));
         }
         if let Some(end) = end_time_unix_nanos {
             query.push_str("&endTime=");
-            query.push_str(&encode_value(
+            query.push_str(&Self::encode_value(
                 &chrono::DateTime::from_timestamp_nanos(end)
                     .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
             ));
@@ -140,19 +140,19 @@ impl UrlService {
 
     pub fn build_share_url(&self, short_link: &str) -> Result<String, ErrorData> {
         let host = self.app_host()?;
-        Ok(format!("{host}/share/{}", encode_value(short_link)))
+        Ok(format!("{host}/share/{}", Self::encode_value(short_link)))
     }
 
     pub fn build_report_url(&self, report_id: &str) -> Result<String, ErrorData> {
         let host = self.app_host()?;
-        Ok(format!("{host}/reports/{}", encode_value(report_id)))
+        Ok(format!("{host}/reports/{}", Self::encode_value(report_id)))
     }
 
     pub fn build_report_template_url(&self, report_template_id: &str) -> Result<String, ErrorData> {
         let host = self.app_host()?;
         Ok(format!(
             "{host}/report-templates/{}",
-            encode_value(report_template_id)
+            Self::encode_value(report_template_id)
         ))
     }
 
@@ -160,28 +160,31 @@ impl UrlService {
         let host = self.app_host()?;
         Ok(format!(
             "{host}/test-results/{}",
-            encode_value(test_report_id)
+            Self::encode_value(test_report_id)
         ))
     }
 
     pub fn build_rule_url(&self, rule_id: &str) -> Result<String, ErrorData> {
         let host = self.app_host()?;
-        Ok(format!("{host}/rules/{}", encode_value(rule_id)))
+        Ok(format!("{host}/rules/{}", Self::encode_value(rule_id)))
     }
 
     pub fn build_annotation_url(&self, annotation_id: &str) -> Result<String, ErrorData> {
         let host = self.app_host()?;
-        Ok(format!("{host}/annotation/{}", encode_value(annotation_id)))
+        Ok(format!(
+            "{host}/annotation/{}",
+            Self::encode_value(annotation_id)
+        ))
     }
 
     pub fn build_asset_url(&self, asset_id: &str) -> Result<String, ErrorData> {
         let host = self.app_host()?;
-        Ok(format!("{host}/asset/{}", encode_value(asset_id)))
+        Ok(format!("{host}/asset/{}", Self::encode_value(asset_id)))
     }
 
     pub fn build_run_url(&self, run_id: &str) -> Result<String, ErrorData> {
         let host = self.app_host()?;
-        Ok(format!("{host}/run/{}", encode_value(run_id)))
+        Ok(format!("{host}/run/{}", Self::encode_value(run_id)))
     }
 
     /// The artifact page follows the latest version unless `artifact_version_id`
@@ -192,9 +195,11 @@ impl UrlService {
         artifact_version_id: Option<&str>,
     ) -> Result<String, ErrorData> {
         let host = self.app_host()?;
-        let url = format!("{host}/artifacts/{}", encode_value(artifact_id));
+        let url = format!("{host}/artifacts/{}", Self::encode_value(artifact_id));
         Ok(match artifact_version_id {
-            Some(version_id) => format!("{url}?artifactVersionId={}", encode_value(version_id)),
+            Some(version_id) => {
+                format!("{url}?artifactVersionId={}", Self::encode_value(version_id))
+            }
             None => url,
         })
     }
@@ -209,16 +214,16 @@ impl UrlService {
             )
         })
     }
-}
 
-fn encode_value(s: &str) -> String {
-    percent_encoding::utf8_percent_encode(s, VALUE_ENCODE_SET).to_string()
-}
+    fn encode_value(s: &str) -> String {
+        percent_encoding::utf8_percent_encode(s, VALUE_ENCODE_SET).to_string()
+    }
 
-fn join_encoded(values: &[String]) -> String {
-    values
-        .iter()
-        .map(|v| encode_value(v))
-        .collect::<Vec<_>>()
-        .join(",")
+    fn join_encoded(values: &[String]) -> String {
+        values
+            .iter()
+            .map(|v| Self::encode_value(v))
+            .collect::<Vec<_>>()
+            .join(",")
+    }
 }

@@ -1,4 +1,5 @@
-use crate::grpc::GrpcChannel;
+use crate::grpc::GrpcChannelProvider;
+use rmcp::{RoleServer, service::RequestContext};
 use std::{
     collections::HashMap,
     hash::{DefaultHasher, Hasher},
@@ -40,7 +41,7 @@ use crate::service::common::{
 
 #[derive(Clone)]
 pub struct IngestService {
-    channel: GrpcChannel,
+    channel_provider: Arc<dyn GrpcChannelProvider>,
 }
 
 #[derive(Deserialize)]
@@ -72,14 +73,15 @@ enum ColumnEncoding {
 }
 
 impl IngestService {
-    pub fn new(channel: GrpcChannel) -> Self {
-        Self { channel }
+    pub fn new(channel_provider: Arc<dyn GrpcChannelProvider>) -> Self {
+        Self { channel_provider }
     }
 
     /// Takes in data-sets in Parquet format generated from
     /// [crate::service::data::DataService::get_data] and [crate::service::data::DataService::sql].
     pub async fn upload_dataset<R: ChunkReader + 'static>(
         &self,
+        context: &RequestContext<RoleServer>,
         asset: String,
         run: Option<RunForm>,
         reader: R,
@@ -138,7 +140,8 @@ impl IngestService {
             channels: channel_configs,
         };
 
-        let mut ingestion_config_service = IngestionConfigServiceClient::new(self.channel.clone());
+        let mut ingestion_config_service =
+            IngestionConfigServiceClient::new(self.channel_provider.get(context));
 
         let ingestion_config = {
             let resp = ingestion_config_service
@@ -165,7 +168,7 @@ impl IngestService {
                 tags,
                 metadata,
             }) => {
-                let mut run_service = RunServiceClient::new(self.channel.clone());
+                let mut run_service = RunServiceClient::new(self.channel_provider.get(context));
 
                 let resp = run_service
                     .create_run(CreateRunRequest {
@@ -187,7 +190,7 @@ impl IngestService {
         let run_id_opt = run.map(|r| r.run_id);
         let run_id_for_stream = run_id_opt.clone().unwrap_or_default();
 
-        let mut ingest_service = IngestServiceClient::new(self.channel.clone());
+        let mut ingest_service = IngestServiceClient::new(self.channel_provider.get(context));
         let (tx, rx) = channel(10_000);
         let stream = tokio_stream::wrappers::ReceiverStream::new(rx);
 

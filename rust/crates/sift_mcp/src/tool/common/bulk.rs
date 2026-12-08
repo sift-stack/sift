@@ -9,7 +9,7 @@ use rmcp::{
 use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 
-use crate::{error::McpResult, server::SiftMcpServer, service::batch};
+use crate::{error::McpResult, server::SiftMcpCore, service::batch};
 
 pub const MAX_ITEMS: usize = 100;
 
@@ -177,7 +177,7 @@ impl Op {
     }
 }
 
-impl SiftMcpServer {
+impl SiftMcpCore {
     /// Validate every item, reject duplicate targets, then write the selected items one at a
     /// time with `write`. The tool handler still gates itself before calling this.
     pub(crate) async fn bulk_write<T, U, F, Fut>(
@@ -298,7 +298,8 @@ where
     let requested_count = items.len();
     let selected = select(requested_count, selection)?;
     let items = selected.filter(items);
-    let outcome = batch::execute(items, operation, |error| should_stop(op, error)).await;
+    let outcome =
+        batch::BatchResult::execute(items, operation, |error| should_stop(op, error)).await;
     let original = |index: usize| selected.indices[index];
     report(
         op,

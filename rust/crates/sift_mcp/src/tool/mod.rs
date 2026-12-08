@@ -1,20 +1,11 @@
-pub mod annotations;
-pub mod artifacts;
-pub mod assets;
-pub mod calculated_channels;
-pub mod channels;
+//! Tool handlers, grouped by the server struct that hosts them.
+//!
+//! - `core` implements [`crate::server::SiftMcpCore`]: tools that work for every transport.
+//! - `local` implements [`crate::server::SiftMcpLocalServer`]: tools that need the user's machine.
+//! - `http` implements [`crate::server::SiftMcpHttpServer`]: tools that only the HTTP server has.
+//! - `common` holds params and helpers that tools share.
+
 pub mod common;
-pub mod data;
-pub mod docs;
-pub mod explore;
-pub mod ping;
-pub mod report_templates;
-pub mod reports;
-pub mod rule_evaluation;
-pub mod rules;
-pub mod runs;
-pub mod test_reports;
-pub mod update;
-pub mod user_defined_functions;
-pub mod users;
-pub mod webhooks;
+pub mod core;
+pub mod http;
+pub mod local;

@@ -1,8 +1,9 @@
-use crate::grpc::GrpcChannel;
+use crate::grpc::GrpcChannelProvider;
 use crate::policy::{RetryPolicy, with_retry};
 use crate::service::common;
 use anyhow::{Context, Result, anyhow};
 use pbjson_types::{FieldMask, Timestamp};
+use rmcp::{RoleServer, service::RequestContext};
 use sift_rs::{
     metadata::v1::MetadataValue,
     runs::v2::{
@@ -10,29 +11,28 @@ use sift_rs::{
         run_service_client::RunServiceClient,
     },
 };
-
-/// Build a protobuf `Timestamp` from Unix nanoseconds via the shared helper.
-fn timestamp_from_unix_nanos(nanos: i64) -> Timestamp {
-    let (seconds, nanos) = common::unix_nanos_to_secs_and_subsec_nanos(nanos);
-    Timestamp { seconds, nanos }
-}
+use std::sync::Arc;
 
 #[cfg(test)]
 mod test;
 
 #[derive(Clone)]
 pub struct RunService {
-    channel: GrpcChannel,
+    channel_provider: Arc<dyn GrpcChannelProvider>,
     policy: RetryPolicy,
 }
 
 impl RunService {
-    pub fn new(channel: GrpcChannel, policy: RetryPolicy) -> Self {
-        Self { channel, policy }
+    pub fn new(channel_provider: Arc<dyn GrpcChannelProvider>, policy: RetryPolicy) -> Self {
+        Self {
+            channel_provider,
+            policy,
+        }
     }
 
     pub async fn list_runs(
         &self,
+        context: &RequestContext<RoleServer>,
         filter: String,
         order_by: Option<String>,
         limit: Option<u32>,
@@ -46,13 +46,13 @@ impl RunService {
         let order_by = order_by.unwrap_or_default();
 
         loop {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let filter = filter.clone();
             let order_by = order_by.clone();
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let channel = channel.clone();
+                let channel = channel_provider.get(context);
                 let filter = filter.clone();
                 let order_by = order_by.clone();
                 let token = token.clone();
@@ -113,6 +113,7 @@ impl RunService {
     #[allow(clippy::too_many_arguments)]
     pub async fn update_run(
         &self,
+        context: &RequestContext<RoleServer>,
         run_id: String,
         name: Option<String>,
         description: Option<String>,
@@ -138,11 +139,11 @@ impl RunService {
             paths.push("description".to_string());
         }
         if let Some(v) = start_time_unix_nanos {
-            run.start_time = Some(timestamp_from_unix_nanos(v));
+            run.start_time = Some(Self::timestamp_from_unix_nanos(v));
             paths.push("start_time".to_string());
         }
         if let Some(v) = stop_time_unix_nanos {
-            run.stop_time = Some(timestamp_from_unix_nanos(v));
+            run.stop_time = Some(Self::timestamp_from_unix_nanos(v));
             paths.push("stop_time".to_string());
         }
         if let Some(v) = is_pinned {
@@ -162,9 +163,9 @@ impl RunService {
             paths.push("metadata".to_string());
         }
 
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let run = run.clone();
             let paths = paths.clone();
             async move {
@@ -183,5 +184,11 @@ impl RunService {
 
         resp.run
             .ok_or_else(|| anyhow!("update_run response missing run"))
+    }
+
+    /// Build a protobuf `Timestamp` from Unix nanoseconds via the shared helper.
+    fn timestamp_from_unix_nanos(nanos: i64) -> Timestamp {
+        let (seconds, nanos) = common::unix_nanos_to_secs_and_subsec_nanos(nanos);
+        Timestamp { seconds, nanos }
     }
 }

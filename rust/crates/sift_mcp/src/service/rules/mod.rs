@@ -1,7 +1,8 @@
-use crate::grpc::GrpcChannel;
+use crate::grpc::GrpcChannelProvider;
 use crate::policy::{RetryPolicy, once, with_retry};
 use crate::service::common;
 use anyhow::{Context, Result};
+use rmcp::{RoleServer, service::RequestContext};
 use sift_rs::rules::v1::{
     ActionKind, ArchiveRuleRequest, CreateRuleRequest, GetRuleRequest, ListRuleVersionsRequest,
     ListRuleVersionsResponse, ListRulesRequest, ListRulesResponse, Rule, RuleAction,
@@ -9,7 +10,17 @@ use sift_rs::rules::v1::{
     UpdateConditionRequest, UpdateRuleRequest, WebhookActionConfiguration,
     rule_action_configuration::Configuration, rule_service_client::RuleServiceClient,
 };
+use std::sync::Arc;
 use tonic::Status;
+
+#[cfg(test)]
+mod test;
+
+#[derive(Clone)]
+pub struct RuleService {
+    channel_provider: Arc<dyn GrpcChannelProvider>,
+    policy: RetryPolicy,
+}
 
 /// A partial set of changes to apply to an existing rule. Every field is
 /// optional; `None` means "leave unchanged". This is what makes an update
@@ -42,22 +53,17 @@ pub struct PendingRuleUpdate {
     pub detached_webhook_ids: Vec<String>,
 }
 
-#[cfg(test)]
-mod test;
-
-#[derive(Clone)]
-pub struct RuleService {
-    channel: GrpcChannel,
-    policy: RetryPolicy,
-}
-
 impl RuleService {
-    pub fn new(channel: GrpcChannel, policy: RetryPolicy) -> Self {
-        Self { channel, policy }
+    pub fn new(channel_provider: Arc<dyn GrpcChannelProvider>, policy: RetryPolicy) -> Self {
+        Self {
+            channel_provider,
+            policy,
+        }
     }
 
     pub async fn list_rules(
         &self,
+        context: &RequestContext<RoleServer>,
         filter: String,
         order_by: Option<String>,
         limit: Option<u32>,
@@ -71,13 +77,13 @@ impl RuleService {
         let order_by = order_by.unwrap_or_default();
 
         loop {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let filter = filter.clone();
             let order_by = order_by.clone();
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let channel = channel.clone();
+                let channel = channel_provider.get(context);
                 let filter = filter.clone();
                 let order_by = order_by.clone();
                 let token = token.clone();
@@ -130,15 +136,16 @@ impl RuleService {
     /// `webhook_ids` when it fires. Returns the new `rule_id`.
     pub async fn create_rule(
         &self,
+        context: &RequestContext<RoleServer>,
         mut update: UpdateRuleRequest,
         webhook_ids: Vec<String>,
     ) -> Result<String> {
-        attach_webhooks(&mut update.conditions, &webhook_ids);
+        Self::attach_webhooks(&mut update.conditions, &webhook_ids);
 
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
 
         let resp = once(move || async move {
-            let mut client = RuleServiceClient::new(channel);
+            let mut client = RuleServiceClient::new(channel_provider.get(context));
             client
                 .create_rule(CreateRuleRequest {
                     update: Some(update),
@@ -158,13 +165,14 @@ impl RuleService {
     /// [`Self::save_update`].
     pub async fn prepare_update(
         &self,
+        context: &RequestContext<RoleServer>,
         rule_id: String,
         changes: RuleUpdate,
     ) -> Result<PendingRuleUpdate> {
-        let current = self.find_rule(rule_id, String::new()).await?;
+        let current = self.find_rule(context, rule_id, String::new()).await?;
 
-        let mut update = rule_to_update_request(current);
-        let current_webhook_ids = webhook_ids_in(&update.conditions);
+        let mut update = Self::rule_to_update_request(current);
+        let current_webhook_ids = Self::webhook_ids_in(&update.conditions);
 
         let RuleUpdate {
             name,
@@ -204,7 +212,7 @@ impl RuleService {
         }
         let detached_webhook_ids = match webhook_ids {
             Some(webhook_ids) => {
-                set_webhooks(&mut update.conditions, &webhook_ids);
+                Self::set_webhooks(&mut update.conditions, &webhook_ids);
                 current_webhook_ids
                     .iter()
                     .filter(|id| !webhook_ids.contains(id))
@@ -214,7 +222,7 @@ impl RuleService {
             // Re-attaches the current webhooks when `conditions` replaced the
             // actions they sat on, and changes nothing otherwise.
             None => {
-                attach_webhooks(&mut update.conditions, &current_webhook_ids);
+                Self::attach_webhooks(&mut update.conditions, &current_webhook_ids);
                 Vec::new()
             }
         };
@@ -227,11 +235,15 @@ impl RuleService {
     }
 
     /// Saves an update from [`Self::prepare_update`]. Returns the `rule_id`.
-    pub async fn save_update(&self, pending: PendingRuleUpdate) -> Result<String> {
+    pub async fn save_update(
+        &self,
+        context: &RequestContext<RoleServer>,
+        pending: PendingRuleUpdate,
+    ) -> Result<String> {
         let update = pending.update;
-        let channel = self.channel.clone();
+        let channel_provider = Arc::clone(&self.channel_provider);
         let resp = with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let update = update.clone();
             async move {
                 let mut client = RuleServiceClient::new(channel);
@@ -249,8 +261,13 @@ impl RuleService {
 
     /// Retrieves the latest version of a rule by `rule_id` or `client_key` (the
     /// caller sets exactly one). A missing rule is a `NotFound` status.
-    pub async fn find_rule(&self, rule_id: String, client_key: String) -> Result<Rule> {
-        let channel = self.channel.clone();
+    pub async fn find_rule(
+        &self,
+        context: &RequestContext<RoleServer>,
+        rule_id: String,
+        client_key: String,
+    ) -> Result<Rule> {
+        let channel_provider = Arc::clone(&self.channel_provider);
         let target = if rule_id.is_empty() {
             format!("client key '{client_key}'")
         } else {
@@ -258,7 +275,7 @@ impl RuleService {
         };
 
         let resp = with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let rule_id = rule_id.clone();
             let client_key = client_key.clone();
             async move {
@@ -282,6 +299,7 @@ impl RuleService {
     /// Lists the version history for a single rule.
     pub async fn list_rule_versions(
         &self,
+        context: &RequestContext<RoleServer>,
         rule_id: String,
         filter: String,
         limit: Option<u32>,
@@ -292,13 +310,13 @@ impl RuleService {
         let mut results = Vec::new();
 
         loop {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let rule_id = rule_id.clone();
             let filter = filter.clone();
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let channel = channel.clone();
+                let channel = channel_provider.get(context);
                 let rule_id = rule_id.clone();
                 let filter = filter.clone();
                 let token = token.clone();
@@ -340,11 +358,16 @@ impl RuleService {
 
     /// Archives a rule, identified by either `rule_id` or `client_key` (the
     /// caller guarantees exactly one is non-empty).
-    pub async fn archive_rule(&self, rule_id: String, client_key: String) -> Result<()> {
-        let channel = self.channel.clone();
+    pub async fn archive_rule(
+        &self,
+        context: &RequestContext<RoleServer>,
+        rule_id: String,
+        client_key: String,
+    ) -> Result<()> {
+        let channel_provider = Arc::clone(&self.channel_provider);
 
         with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let rule_id = rule_id.clone();
             let client_key = client_key.clone();
             async move {
@@ -366,11 +389,16 @@ impl RuleService {
 
     /// Unarchives a rule, identified by either `rule_id` or `client_key` (the
     /// caller guarantees exactly one is non-empty).
-    pub async fn unarchive_rule(&self, rule_id: String, client_key: String) -> Result<()> {
-        let channel = self.channel.clone();
+    pub async fn unarchive_rule(
+        &self,
+        context: &RequestContext<RoleServer>,
+        rule_id: String,
+        client_key: String,
+    ) -> Result<()> {
+        let channel_provider = Arc::clone(&self.channel_provider);
 
         with_retry(&self.policy, move || {
-            let channel = channel.clone();
+            let channel = channel_provider.get(context);
             let rule_id = rule_id.clone();
             let client_key = client_key.clone();
             async move {
@@ -389,139 +417,140 @@ impl RuleService {
 
         Ok(())
     }
-}
 
-/// Converts a fetched [`Rule`] into the [`UpdateRuleRequest`] shape so it can be
-/// resent through the full-replace `UpdateRule` RPC. Every meaningful field is
-/// carried over verbatim; this is the base that `prepare_update` overlays changes
-/// onto so unspecified fields survive the round-trip.
-fn rule_to_update_request(rule: Rule) -> UpdateRuleRequest {
-    UpdateRuleRequest {
-        rule_id: Some(rule.rule_id),
-        name: rule.name,
-        description: rule.description,
-        // `is_enabled` is deprecated in favor of archive / live-evaluation state,
-        // both carried below; leave it at its default rather than touch the
-        // deprecated field.
-        conditions: rule
-            .conditions
-            .into_iter()
-            .map(condition_to_update)
-            .collect(),
-        organization_id: rule.organization_id,
-        client_key: (!rule.client_key.is_empty()).then_some(rule.client_key),
-        asset_configuration: rule.asset_configuration,
-        contextual_channels: rule.contextual_channels,
-        is_external: rule.is_external,
-        metadata: rule.metadata,
-        is_archived: rule.is_archived,
-        is_live_evaluation_enabled: Some(rule.is_live_evaluation_enabled),
-        ..Default::default()
+    /// Converts a fetched [`Rule`] into the [`UpdateRuleRequest`] shape so it can be
+    /// resent through the full-replace `UpdateRule` RPC. Every meaningful field is
+    /// carried over verbatim; this is the base that `prepare_update` overlays changes
+    /// onto so unspecified fields survive the round-trip.
+    fn rule_to_update_request(rule: Rule) -> UpdateRuleRequest {
+        UpdateRuleRequest {
+            rule_id: Some(rule.rule_id),
+            name: rule.name,
+            description: rule.description,
+            // `is_enabled` is deprecated in favor of archive / live-evaluation state,
+            // both carried below; leave it at its default rather than touch the
+            // deprecated field.
+            conditions: rule
+                .conditions
+                .into_iter()
+                .map(Self::condition_to_update)
+                .collect(),
+            organization_id: rule.organization_id,
+            client_key: (!rule.client_key.is_empty()).then_some(rule.client_key),
+            asset_configuration: rule.asset_configuration,
+            contextual_channels: rule.contextual_channels,
+            is_external: rule.is_external,
+            metadata: rule.metadata,
+            is_archived: rule.is_archived,
+            is_live_evaluation_enabled: Some(rule.is_live_evaluation_enabled),
+            ..Default::default()
+        }
     }
-}
 
-fn condition_to_update(condition: RuleCondition) -> UpdateConditionRequest {
-    UpdateConditionRequest {
-        rule_condition_id: (!condition.rule_condition_id.is_empty())
-            .then_some(condition.rule_condition_id),
-        expression: condition.expression,
-        actions: condition
-            .actions
-            .into_iter()
-            .map(action_to_update)
-            .collect(),
-    }
-}
-
-fn action_to_update(action: RuleAction) -> UpdateActionRequest {
-    UpdateActionRequest {
-        rule_action_id: (!action.rule_action_id.is_empty()).then_some(action.rule_action_id),
-        action_type: action.action_type,
-        configuration: action.configuration,
-    }
-}
-
-/// Makes every condition call exactly `webhook_ids`. Sift fires a webhook from
-/// the condition that holds it and allows one condition per rule, so every
-/// condition is that one. Every other webhook action is dropped, including one
-/// typed `WEBHOOK` that names no webhook, which Sift saves but cannot call.
-/// Non-webhook actions are left alone.
-fn set_webhooks(conditions: &mut [UpdateConditionRequest], webhook_ids: &[String]) {
-    for condition in conditions.iter_mut() {
-        condition.actions.retain(|action| {
-            !is_webhook_action(action)
-                || webhook_id(action).is_some_and(|id| webhook_ids.iter().any(|w| w == id))
-        });
-    }
-    attach_webhooks(conditions, webhook_ids);
-}
-
-/// Attaches each of `webhook_ids` that a condition does not already call. An
-/// action for a webhook already attached keeps its `rule_action_id`, since
-/// Sift deletes any action an update leaves out, and a repeated id is attached
-/// once because Sift rejects the rule otherwise.
-fn attach_webhooks(conditions: &mut [UpdateConditionRequest], webhook_ids: &[String]) {
-    for condition in conditions {
-        for id in webhook_ids {
-            let attached = condition
+    fn condition_to_update(condition: RuleCondition) -> UpdateConditionRequest {
+        UpdateConditionRequest {
+            rule_condition_id: (!condition.rule_condition_id.is_empty())
+                .then_some(condition.rule_condition_id),
+            expression: condition.expression,
+            actions: condition
                 .actions
-                .iter()
-                .any(|action| webhook_id(action) == Some(id.as_str()));
-            if !attached {
-                condition.actions.push(webhook_action(id.clone()));
+                .into_iter()
+                .map(Self::action_to_update)
+                .collect(),
+        }
+    }
+
+    fn action_to_update(action: RuleAction) -> UpdateActionRequest {
+        UpdateActionRequest {
+            rule_action_id: (!action.rule_action_id.is_empty()).then_some(action.rule_action_id),
+            action_type: action.action_type,
+            configuration: action.configuration,
+        }
+    }
+
+    /// Makes every condition call exactly `webhook_ids`. Sift fires a webhook from
+    /// the condition that holds it and allows one condition per rule, so every
+    /// condition is that one. Every other webhook action is dropped, including one
+    /// typed `WEBHOOK` that names no webhook, which Sift saves but cannot call.
+    /// Non-webhook actions are left alone.
+    fn set_webhooks(conditions: &mut [UpdateConditionRequest], webhook_ids: &[String]) {
+        for condition in conditions.iter_mut() {
+            condition.actions.retain(|action| {
+                !Self::is_webhook_action(action)
+                    || Self::webhook_id(action)
+                        .is_some_and(|id| webhook_ids.iter().any(|w| w == id))
+            });
+        }
+        Self::attach_webhooks(conditions, webhook_ids);
+    }
+
+    /// Attaches each of `webhook_ids` that a condition does not already call. An
+    /// action for a webhook already attached keeps its `rule_action_id`, since
+    /// Sift deletes any action an update leaves out, and a repeated id is attached
+    /// once because Sift rejects the rule otherwise.
+    fn attach_webhooks(conditions: &mut [UpdateConditionRequest], webhook_ids: &[String]) {
+        for condition in conditions {
+            for id in webhook_ids {
+                let attached = condition
+                    .actions
+                    .iter()
+                    .any(|action| Self::webhook_id(action) == Some(id.as_str()));
+                if !attached {
+                    condition.actions.push(Self::webhook_action(id.clone()));
+                }
             }
         }
     }
-}
 
-/// Whether any condition carries a webhook action. The rule tools take
-/// webhooks only through `webhook_ids`, so each one is checked before saving.
-pub fn has_webhook_action(conditions: &[UpdateConditionRequest]) -> bool {
-    conditions
-        .iter()
-        .flat_map(|condition| &condition.actions)
-        .any(is_webhook_action)
-}
+    /// Whether any condition carries a webhook action. The rule tools take
+    /// webhooks only through `webhook_ids`, so each one is checked before saving.
+    pub fn has_webhook_action(conditions: &[UpdateConditionRequest]) -> bool {
+        conditions
+            .iter()
+            .flat_map(|condition| &condition.actions)
+            .any(Self::is_webhook_action)
+    }
 
-/// Whether an action is a webhook action by its type or its configuration.
-/// Sift checks a configuration only when one is set, so an action typed
-/// `WEBHOOK` with no configuration still saves, as a webhook action with no
-/// webhook.
-fn is_webhook_action(action: &UpdateActionRequest) -> bool {
-    action.action_type == ActionKind::Webhook as i32 || webhook_id(action).is_some()
-}
+    /// Whether an action is a webhook action by its type or its configuration.
+    /// Sift checks a configuration only when one is set, so an action typed
+    /// `WEBHOOK` with no configuration still saves, as a webhook action with no
+    /// webhook.
+    fn is_webhook_action(action: &UpdateActionRequest) -> bool {
+        action.action_type == ActionKind::Webhook as i32 || Self::webhook_id(action).is_some()
+    }
 
-/// The webhooks the conditions call, in order, each once.
-fn webhook_ids_in(conditions: &[UpdateConditionRequest]) -> Vec<String> {
-    let mut ids: Vec<String> = Vec::new();
-    for id in conditions
-        .iter()
-        .flat_map(|condition| &condition.actions)
-        .filter_map(webhook_id)
-    {
-        if !ids.iter().any(|existing| existing == id) {
-            ids.push(id.to_string());
+    /// The webhooks the conditions call, in order, each once.
+    fn webhook_ids_in(conditions: &[UpdateConditionRequest]) -> Vec<String> {
+        let mut ids: Vec<String> = Vec::new();
+        for id in conditions
+            .iter()
+            .flat_map(|condition| &condition.actions)
+            .filter_map(Self::webhook_id)
+        {
+            if !ids.iter().any(|existing| existing == id) {
+                ids.push(id.to_string());
+            }
+        }
+        ids
+    }
+
+    /// The webhook an action calls, or `None` for any other kind of action.
+    fn webhook_id(action: &UpdateActionRequest) -> Option<&str> {
+        match action.configuration.as_ref()?.configuration.as_ref()? {
+            Configuration::Webhook(webhook) => Some(webhook.webhook_id.as_str()),
+            _ => None,
         }
     }
-    ids
-}
 
-/// The webhook an action calls, or `None` for any other kind of action.
-fn webhook_id(action: &UpdateActionRequest) -> Option<&str> {
-    match action.configuration.as_ref()?.configuration.as_ref()? {
-        Configuration::Webhook(webhook) => Some(webhook.webhook_id.as_str()),
-        _ => None,
-    }
-}
-
-fn webhook_action(webhook_id: String) -> UpdateActionRequest {
-    UpdateActionRequest {
-        rule_action_id: None,
-        action_type: ActionKind::Webhook as i32,
-        configuration: Some(RuleActionConfiguration {
-            configuration: Some(Configuration::Webhook(WebhookActionConfiguration {
-                webhook_id,
-            })),
-        }),
+    fn webhook_action(webhook_id: String) -> UpdateActionRequest {
+        UpdateActionRequest {
+            rule_action_id: None,
+            action_type: ActionKind::Webhook as i32,
+            configuration: Some(RuleActionConfiguration {
+                configuration: Some(Configuration::Webhook(WebhookActionConfiguration {
+                    webhook_id,
+                })),
+            }),
+        }
     }
 }

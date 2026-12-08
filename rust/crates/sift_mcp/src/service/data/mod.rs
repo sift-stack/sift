@@ -1,4 +1,5 @@
-use crate::grpc::GrpcChannel;
+use crate::grpc::GrpcChannelProvider;
+use rmcp::{RoleServer, service::RequestContext};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fmt,
@@ -55,20 +56,9 @@ const GET_DATA_PAGE_SIZE: u32 = 100_000;
 const ROW_FLUSH_THRESHOLD: usize = 1_000_000;
 const SIZE_FLUSH_THRESHOLD: usize = 64 << 20;
 
-/// The column label for a returned channel page. A calculated channel page
-/// carries no channel name and puts the query's channel key in `channel_id`, so
-/// fall back to that key rather than emitting an unlabelled column.
-fn column_label(channel: &metadata::Channel) -> &str {
-    if channel.name.is_empty() {
-        &channel.channel_id
-    } else {
-        &channel.name
-    }
-}
-
 #[derive(Clone)]
 pub struct DataService {
-    channel: GrpcChannel,
+    channel_provider: Arc<dyn GrpcChannelProvider>,
     policy: RetryPolicy,
 }
 
@@ -78,25 +68,6 @@ pub struct NoChannelData {
     pub empty_channels: Vec<String>,
     pub run_id: Option<String>,
 }
-
-impl fmt::Display for NoChannelData {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let run_note = self
-            .run_id
-            .as_ref()
-            .map(|id| format!(" scoped to run {id}"))
-            .unwrap_or_default();
-        write!(
-            f,
-            "no channel data for given input parameters: no samples in the queried \
-             window{run_note} for channel identifiers {}; the channels exist, so widen the time range or drop \
-             the run scope before concluding the asset has no data",
-            name_list(&self.empty_channels),
-        )
-    }
-}
-
-impl std::error::Error for NoChannelData {}
 
 /// The decimation interval the service actually applied, gathered from
 /// `Metadata.sampled_ms` on every returned data page.
@@ -109,30 +80,6 @@ impl std::error::Error for NoChannelData {}
 pub struct AppliedSampleMs {
     lowest: Option<u32>,
     highest: Option<u32>,
-}
-
-impl AppliedSampleMs {
-    fn observe(&mut self, sampled_ms: u32) {
-        self.lowest = Some(self.lowest.map_or(sampled_ms, |v| v.min(sampled_ms)));
-        self.highest = Some(self.highest.map_or(sampled_ms, |v| v.max(sampled_ms)));
-    }
-
-    /// The interval the pages reported, or `None` when none did. When pages
-    /// disagree this is the largest, which is the one that decides whether a
-    /// statistic drawn from the file can be trusted.
-    pub fn highest(&self) -> Option<u32> {
-        self.highest
-    }
-
-    /// True when any page came back decimated.
-    pub fn decimated(&self) -> bool {
-        self.highest.is_some_and(|v| v > 0)
-    }
-
-    /// True when some channels were decimated and others were not.
-    pub fn mixed(&self) -> bool {
-        matches!((self.lowest, self.highest), (Some(lo), Some(hi)) if lo != hi)
-    }
 }
 
 /// What `get_data` wrote, beyond the Parquet file itself.
@@ -193,64 +140,6 @@ struct ColumnSlices {
     runs: BTreeMap<Option<String>, Vec<(i64, ChannelValue)>>,
 }
 
-impl ColumnSlices {
-    fn new(data_type: DataType, json_metadata: Option<String>) -> Self {
-        Self {
-            json_metadata,
-            data_type,
-            runs: BTreeMap::new(),
-        }
-    }
-
-    fn push(&mut self, run: Option<metadata::Run>, values: Vec<(i64, ChannelValue)>) {
-        self.runs
-            .entry(run.map(|run| run.run_id))
-            .or_default()
-            .extend(values);
-    }
-
-    /// Merges the slices into ascending order with one sample per timestamp,
-    /// and returns how many timestamps had samples with different values.
-    /// Where runs share a timestamp, the run with the greatest ID wins, so the
-    /// result does not depend on the order the slices arrived in.
-    fn into_column(self) -> (ChannelColumn, usize) {
-        let total: usize = self.runs.values().map(Vec::len).sum();
-        let mut slices = self.runs.into_values();
-        let mut values = slices.next().unwrap_or_default();
-        values.reserve_exact(total - values.len());
-        for slice in slices {
-            values.extend(slice);
-        }
-
-        // Stable, so equal timestamps stay in run ID order for the dedup below.
-        // The check spares a single-run column the sort's scratch allocation.
-        if !values.is_sorted_by_key(|(ts, _)| *ts) {
-            values.sort_by_key(|(ts, _)| *ts);
-        }
-        let mut conflicts = 0;
-        let mut kept_has_conflict = false;
-        values.dedup_by(|later, kept| {
-            if later.0 != kept.0 {
-                kept_has_conflict = false;
-                return false;
-            }
-            if !kept_has_conflict && !later.1.same_value(&kept.1) {
-                conflicts += 1;
-                kept_has_conflict = true;
-            }
-            mem::swap(later, kept);
-            true
-        });
-
-        let column = ChannelColumn {
-            json_metadata: self.json_metadata,
-            values,
-            data_type: self.data_type,
-        };
-        (column, conflicts)
-    }
-}
-
 #[derive(PartialEq)]
 enum ChannelValue {
     F32(f32),
@@ -266,20 +155,12 @@ enum ChannelValue {
     Bytes(Vec<u8>),
 }
 
-impl ChannelValue {
-    /// Floats compare by bit pattern, so two copies of a NaN are the same value.
-    fn same_value(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::F32(a), Self::F32(b)) => a.to_bits() == b.to_bits(),
-            (Self::F64(a), Self::F64(b)) => a.to_bits() == b.to_bits(),
-            _ => self == other,
-        }
-    }
-}
-
 impl DataService {
-    pub fn new(channel: GrpcChannel, policy: RetryPolicy) -> Self {
-        Self { channel, policy }
+    pub fn new(channel_provider: Arc<dyn GrpcChannelProvider>, policy: RetryPolicy) -> Self {
+        Self {
+            channel_provider,
+            policy,
+        }
     }
 
     pub fn sql<W: Write>(
@@ -331,6 +212,7 @@ impl DataService {
     /// provided buffer as arrow. The first column is int64, `timestamp_unix_nanos`.
     pub async fn get_data<W: Write + Send>(
         &self,
+        context: &RequestContext<RoleServer>,
         channel_inputs: &[ChannelInput],
         time_range: TimeRange,
         sample_ms: u32,
@@ -423,12 +305,12 @@ impl DataService {
         let mut applied_sample_ms = AppliedSampleMs::default();
 
         loop {
-            let channel = self.channel.clone();
+            let channel_provider = Arc::clone(&self.channel_provider);
             let queries = queries.clone();
             let token = page_token.clone();
 
             let resp = with_retry(&self.policy, move || {
-                let channel = channel.clone();
+                let channel = channel_provider.get(context);
                 let queries = queries.clone();
                 let token = token.clone();
                 async move {
@@ -475,7 +357,7 @@ impl DataService {
                         };
 
                         let column_name =
-                            ColumnName::builder(column_label(&channel), &channel.channel_id)
+                            ColumnName::builder(Self::column_label(&channel), &channel.channel_id)
                                 .run(run_id.as_deref())
                                 .units(channel.unit.as_ref().map(|u| u.name.as_str()))
                                 .build();
@@ -525,7 +407,7 @@ impl DataService {
                             .context("failed to serialize enum config to JSON")?;
 
                         let column_name =
-                            ColumnName::builder(column_label(&channel), &channel.channel_id)
+                            ColumnName::builder(Self::column_label(&channel), &channel.channel_id)
                                 .run(run_id.as_deref())
                                 .units(channel.unit.as_ref().map(|u| u.name.as_str()))
                                 .build();
@@ -579,12 +461,14 @@ impl DataService {
                         .context("failed to serialize bit field element metadata to JSON")?;
 
                         for BitFieldElementValues { name, values } in values {
-                            let column_name =
-                                ColumnName::builder(column_label(&channel), &channel.channel_id)
-                                    .bit_field_element(Some(&name))
-                                    .run(run_id.as_deref())
-                                    .units(channel.unit.as_ref().map(|u| u.name.as_str()))
-                                    .build();
+                            let column_name = ColumnName::builder(
+                                Self::column_label(&channel),
+                                &channel.channel_id,
+                            )
+                            .bit_field_element(Some(&name))
+                            .run(run_id.as_deref())
+                            .units(channel.unit.as_ref().map(|u| u.name.as_str()))
+                            .build();
 
                             let values = values
                                 .into_iter()
@@ -627,7 +511,7 @@ impl DataService {
                         };
 
                         let column_name =
-                            ColumnName::builder(column_label(&channel), &channel.channel_id)
+                            ColumnName::builder(Self::column_label(&channel), &channel.channel_id)
                                 .run(run_id.as_deref())
                                 .units(channel.unit.as_ref().map(|u| u.name.as_str()))
                                 .build();
@@ -667,7 +551,7 @@ impl DataService {
                         };
 
                         let column_name =
-                            ColumnName::builder(column_label(&channel), &channel.channel_id)
+                            ColumnName::builder(Self::column_label(&channel), &channel.channel_id)
                                 .run(run_id.as_deref())
                                 .units(channel.unit.as_ref().map(|u| u.name.as_str()))
                                 .build();
@@ -707,7 +591,7 @@ impl DataService {
                         };
 
                         let column_name =
-                            ColumnName::builder(column_label(&channel), &channel.channel_id)
+                            ColumnName::builder(Self::column_label(&channel), &channel.channel_id)
                                 .run(run_id.as_deref())
                                 .units(channel.unit.as_ref().map(|u| u.name.as_str()))
                                 .build();
@@ -747,7 +631,7 @@ impl DataService {
                         };
 
                         let column_name =
-                            ColumnName::builder(column_label(&channel), &channel.channel_id)
+                            ColumnName::builder(Self::column_label(&channel), &channel.channel_id)
                                 .run(run_id.as_deref())
                                 .units(channel.unit.as_ref().map(|u| u.name.as_str()))
                                 .build();
@@ -787,7 +671,7 @@ impl DataService {
                         };
 
                         let column_name =
-                            ColumnName::builder(column_label(&channel), &channel.channel_id)
+                            ColumnName::builder(Self::column_label(&channel), &channel.channel_id)
                                 .run(run_id.as_deref())
                                 .units(channel.unit.as_ref().map(|u| u.name.as_str()))
                                 .build();
@@ -827,7 +711,7 @@ impl DataService {
                         };
 
                         let column_name =
-                            ColumnName::builder(column_label(&channel), &channel.channel_id)
+                            ColumnName::builder(Self::column_label(&channel), &channel.channel_id)
                                 .run(run_id.as_deref())
                                 .units(channel.unit.as_ref().map(|u| u.name.as_str()))
                                 .build();
@@ -867,7 +751,7 @@ impl DataService {
                         };
 
                         let column_name =
-                            ColumnName::builder(column_label(&channel), &channel.channel_id)
+                            ColumnName::builder(Self::column_label(&channel), &channel.channel_id)
                                 .run(run_id.as_deref())
                                 .units(channel.unit.as_ref().map(|u| u.name.as_str()))
                                 .build();
@@ -907,7 +791,7 @@ impl DataService {
                         };
 
                         let column_name =
-                            ColumnName::builder(column_label(&channel), &channel.channel_id)
+                            ColumnName::builder(Self::column_label(&channel), &channel.channel_id)
                                 .run(run_id.as_deref())
                                 .units(channel.unit.as_ref().map(|u| u.name.as_str()))
                                 .build();
@@ -1248,9 +1132,130 @@ impl DataService {
         }
         Ok(())
     }
+
+    /// The column label for a returned channel page. A calculated channel page
+    /// carries no channel name and puts the query's channel key in `channel_id`, so
+    /// fall back to that key rather than emitting an unlabelled column.
+    fn column_label(channel: &metadata::Channel) -> &str {
+        if channel.name.is_empty() {
+            &channel.channel_id
+        } else {
+            &channel.name
+        }
+    }
+}
+
+impl fmt::Display for NoChannelData {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let run_note = self
+            .run_id
+            .as_ref()
+            .map(|id| format!(" scoped to run {id}"))
+            .unwrap_or_default();
+        write!(
+            f,
+            "no channel data for given input parameters: no samples in the queried \
+             window{run_note} for channel identifiers {}; the channels exist, so widen the time range or drop \
+             the run scope before concluding the asset has no data",
+            name_list(&self.empty_channels),
+        )
+    }
+}
+
+impl std::error::Error for NoChannelData {}
+
+impl AppliedSampleMs {
+    fn observe(&mut self, sampled_ms: u32) {
+        self.lowest = Some(self.lowest.map_or(sampled_ms, |v| v.min(sampled_ms)));
+        self.highest = Some(self.highest.map_or(sampled_ms, |v| v.max(sampled_ms)));
+    }
+
+    /// The interval the pages reported, or `None` when none did. When pages
+    /// disagree this is the largest, which is the one that decides whether a
+    /// statistic drawn from the file can be trusted.
+    pub fn highest(&self) -> Option<u32> {
+        self.highest
+    }
+
+    /// True when any page came back decimated.
+    pub fn decimated(&self) -> bool {
+        self.highest.is_some_and(|v| v > 0)
+    }
+
+    /// True when some channels were decimated and others were not.
+    pub fn mixed(&self) -> bool {
+        matches!((self.lowest, self.highest), (Some(lo), Some(hi)) if lo != hi)
+    }
+}
+
+impl ColumnSlices {
+    fn new(data_type: DataType, json_metadata: Option<String>) -> Self {
+        Self {
+            json_metadata,
+            data_type,
+            runs: BTreeMap::new(),
+        }
+    }
+
+    fn push(&mut self, run: Option<metadata::Run>, values: Vec<(i64, ChannelValue)>) {
+        self.runs
+            .entry(run.map(|run| run.run_id))
+            .or_default()
+            .extend(values);
+    }
+
+    /// Merges the slices into ascending order with one sample per timestamp,
+    /// and returns how many timestamps had samples with different values.
+    /// Where runs share a timestamp, the run with the greatest ID wins, so the
+    /// result does not depend on the order the slices arrived in.
+    fn into_column(self) -> (ChannelColumn, usize) {
+        let total: usize = self.runs.values().map(Vec::len).sum();
+        let mut slices = self.runs.into_values();
+        let mut values = slices.next().unwrap_or_default();
+        values.reserve_exact(total - values.len());
+        for slice in slices {
+            values.extend(slice);
+        }
+
+        // Stable, so equal timestamps stay in run ID order for the dedup below.
+        // The check spares a single-run column the sort's scratch allocation.
+        if !values.is_sorted_by_key(|(ts, _)| *ts) {
+            values.sort_by_key(|(ts, _)| *ts);
+        }
+        let mut conflicts = 0;
+        let mut kept_has_conflict = false;
+        values.dedup_by(|later, kept| {
+            if later.0 != kept.0 {
+                kept_has_conflict = false;
+                return false;
+            }
+            if !kept_has_conflict && !later.1.same_value(&kept.1) {
+                conflicts += 1;
+                kept_has_conflict = true;
+            }
+            mem::swap(later, kept);
+            true
+        });
+
+        let column = ChannelColumn {
+            json_metadata: self.json_metadata,
+            values,
+            data_type: self.data_type,
+        };
+        (column, conflicts)
+    }
 }
 
 impl ChannelValue {
+    /// Floats compare by bit pattern, so two copies of a NaN are the same value.
+    fn same_value(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::F32(a), Self::F32(b)) => a.to_bits() == b.to_bits(),
+            (Self::F64(a), Self::F64(b)) => a.to_bits() == b.to_bits(),
+            _ => self == other,
+        }
+    }
+
     /// Byte size of underlying data that gets written to arrow
     pub fn data_size(&self) -> usize {
         match self {
