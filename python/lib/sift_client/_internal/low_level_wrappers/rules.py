@@ -638,10 +638,11 @@ class RulesLowLevelClient(LowLevelClientBase, WithGrpcClient):
         if start_time and end_time:
             if run_id:
                 kwargs["run_time_range"] = RunTimeRange(
-                    run=run_id,  # type: ignore
+                    run=ResourceIdentifier(id=run_id),
                     start_time=to_timestamp_pb(start_time),
-                    end_time=to_timestamp_pb(end_time),  # type: ignore
+                    end_time=to_timestamp_pb(end_time),
                 )
+            elif asset_ids:
                 kwargs["assets"] = AssetsTimeRange(
                     assets={"ids": {"ids": asset_ids}},  # type: ignore
                     start_time=to_timestamp_pb(start_time),
