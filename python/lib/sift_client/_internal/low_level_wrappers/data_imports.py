@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from sift.data_imports.v2.data_imports_pb2 import (
+    DATA_TYPE_KEY_CH10,
     DATA_TYPE_KEY_CSV,
     DATA_TYPE_KEY_HDF5,
     DATA_TYPE_KEY_MCAP,
@@ -25,6 +26,7 @@ from sift.data_imports.v2.data_imports_pb2_grpc import DataImportServiceStub
 
 from sift_client._internal.low_level_wrappers.base import DEFAULT_PAGE_SIZE, LowLevelClientBase
 from sift_client.sift_types.data_import import (
+    Ch10ImportConfig,
     CsvImportConfig,
     DataImport,
     Hdf5ImportConfig,
@@ -70,6 +72,7 @@ _CONFIG_UPLOAD_FIELDS: tuple[_ConfigUploadField, ...] = (
     _ConfigUploadField(Hdf5ImportConfig, "hdf5_config", DATA_TYPE_KEY_HDF5),
     _ConfigUploadField(UlogImportConfig, "ulog_config", DATA_TYPE_KEY_ULOG),
     _ConfigUploadField(McapImportConfig, "mcap_config", DATA_TYPE_KEY_MCAP),
+    _ConfigUploadField(Ch10ImportConfig, "ch10_config", DATA_TYPE_KEY_CH10),
 )
 
 
@@ -103,6 +106,11 @@ def _batch_file_config(filename: str, config: ImportConfig) -> BatchFileConfig:
             "metadata_records are not supported for MCAP files in a batch "
             f"import ({filename}). Import the file on its own to attach its "
             "metadata to a run."
+        )
+    if isinstance(config, Ch10ImportConfig):
+        raise ValueError(
+            f"Chapter 10 files are not supported in a batch import ({filename}). "
+            "Import the file on its own."
         )
     field = _config_upload_field(config)
     file_proto = config._to_proto()

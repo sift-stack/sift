@@ -18,6 +18,7 @@ from sift_client._internal.low_level_wrappers.data_imports import (
 )
 from sift_client.sift_types.channel import ChannelDataType
 from sift_client.sift_types.data_import import (
+    Ch10ImportConfig,
     CsvDataColumn,
     CsvImportConfig,
     CsvTimeColumn,
@@ -45,6 +46,15 @@ class TestSetConfigOnRequest:
         assert request.HasField("mcap_config")
         assert request.mcap_config.asset_name == "my_asset"
         assert request.mcap_config.data[0].ros2.field_path == "orientation.x"
+
+    def test_ch10_config_sets_ch10_field(self):
+        request = CreateDataImportFromUploadRequest()
+
+        _set_config_on_request(request, Ch10ImportConfig(asset_name="my_asset", scale_values=True))
+
+        assert request.HasField("ch10_config")
+        assert request.ch10_config.asset_name == "my_asset"
+        assert request.ch10_config.scale_values is True
 
     def test_unknown_config_type_raises(self):
         request = CreateDataImportFromUploadRequest()
@@ -129,4 +139,9 @@ async def test_create_batch_from_upload_rejects_empty_and_run_metadata():
         await client.create_batch_from_upload(
             {"log.ulg": UlogImportConfig(asset_name="a", info_keys=["git_hash"])},
             asset_name="a",
+        )
+
+    with pytest.raises(ValueError, match="Chapter 10"):
+        await client.create_batch_from_upload(
+            {"flight.ch10": Ch10ImportConfig(asset_name="a")}, asset_name="a"
         )

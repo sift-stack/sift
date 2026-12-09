@@ -11,6 +11,9 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from sift.common.type.v1.channel_config_pb2 import ChannelConfig as ChannelConfigProto
 from sift.common.type.v1.channel_enum_type_pb2 import ChannelEnumType as ChannelEnumTypeProto
 from sift.data_imports.v2.data_imports_pb2 import (
+    CH10_PARSE_ERROR_POLICY_FAIL_ON_ERROR,
+    CH10_PARSE_ERROR_POLICY_IGNORE_ERROR,
+    DATA_TYPE_KEY_CH10,
     DATA_TYPE_KEY_CSV,
     DATA_TYPE_KEY_HDF5,
     DATA_TYPE_KEY_MCAP,
@@ -37,6 +40,8 @@ from sift.data_imports.v2.data_imports_pb2 import (
     ULOG_PARSE_ERROR_POLICY_FAIL_ON_ERROR,
     ULOG_PARSE_ERROR_POLICY_IGNORE_ERROR,
 )
+from sift.data_imports.v2.data_imports_pb2 import Ch10Config as Ch10ConfigProto
+from sift.data_imports.v2.data_imports_pb2 import Ch10ParseErrorPolicy as Ch10ParseErrorPolicyProto
 from sift.data_imports.v2.data_imports_pb2 import CsvConfig as CsvConfigProto
 from sift.data_imports.v2.data_imports_pb2 import CsvTimeColumn as CsvTimeColumnProto
 from sift.data_imports.v2.data_imports_pb2 import DataImport as DataImportProto
@@ -128,6 +133,7 @@ class DataTypeKey(Enum):
     HDF5_COMPOUND = "hdf5_compound"
     ULOG = "ulog"
     MCAP = "mcap"
+    CH10 = "ch10"
 
 
 DATA_TYPE_KEY_TO_PROTO = {
@@ -140,6 +146,7 @@ DATA_TYPE_KEY_TO_PROTO = {
     DataTypeKey.HDF5_COMPOUND: DATA_TYPE_KEY_HDF5,
     DataTypeKey.ULOG: DATA_TYPE_KEY_ULOG,
     DataTypeKey.MCAP: DATA_TYPE_KEY_MCAP,
+    DataTypeKey.CH10: DATA_TYPE_KEY_CH10,
 }
 
 
@@ -148,6 +155,7 @@ EXTENSION_TO_DATA_TYPE_KEY: dict[str, DataTypeKey] = {
     ".tdms": DataTypeKey.TDMS,
     ".ulg": DataTypeKey.ULOG,
     ".mcap": DataTypeKey.MCAP,
+    ".ch10": DataTypeKey.CH10,
 }
 
 
@@ -1541,6 +1549,79 @@ class McapImportConfig(ImportConfigBase):
         )
 
 
+class Ch10ParseErrorPolicy(SiftEnum):
+    """Controls how Chapter 10 import handles analog channels it can't decode."""
+
+    FAIL_ON_ERROR = CH10_PARSE_ERROR_POLICY_FAIL_ON_ERROR
+    """Fail the import when a channel can't be decoded."""
+
+    IGNORE_ERROR = CH10_PARSE_ERROR_POLICY_IGNORE_ERROR
+    """Import what decoded. Skipped channels surface as warnings."""
+
+    @classmethod
+    def _proto_enum(cls) -> EnumDescriptor:
+        return Ch10ParseErrorPolicyProto.DESCRIPTOR
+
+
+class Ch10ImportConfig(ImportConfigBase):
+    """Configuration for importing an IRIG 106 Chapter 10 (``.ch10``) file.
+
+    The server decodes the file and finds its channels during the import, so
+    there is nothing to detect. A Chapter 10 import can't append to an
+    existing run, so ``run_id`` is not supported.
+
+    Attributes:
+        scale_values: Convert raw values to engineering units with the file's
+            TMATS data conversions. Defaults to False, which imports raw values.
+        parse_error_policy: How to handle analog channels that can't be
+            decoded. Defaults to failing the import.
+    """
+
+    scale_values: bool = False
+    parse_error_policy: Ch10ParseErrorPolicy = Ch10ParseErrorPolicy.FAIL_ON_ERROR
+
+    def _get_time_format(self) -> TimeFormat | None:
+        return None
+
+    def _set_time_format(self, time_format: TimeFormat) -> None:
+        pass
+
+    def _get_relative_start_time(self) -> pd.Timestamp | datetime | None:
+        return None
+
+    def _set_relative_start_time(self, relative_start_time: pd.Timestamp | datetime) -> None:
+        pass
+
+    def _to_proto(self) -> Ch10ConfigProto:
+        if self.run_id:
+            raise ValueError(
+                "Chapter 10 imports can't append to an existing run. "
+                "Set 'run_name' to create a new run instead."
+            )
+        return Ch10ConfigProto(
+            asset_name=self.asset_name,
+            run_name=self.run_name or "",
+            scale_values=self.scale_values,
+            parse_error_policy=self.parse_error_policy.value,
+        )
+
+    @classmethod
+    def _from_proto(cls, proto: Ch10ConfigProto) -> Ch10ImportConfig:
+        """Create from a proto Ch10Config (e.g. from a GetDataImport response)."""
+        # The server treats an unspecified policy (0) as FAIL_ON_ERROR.
+        parse_error_policy = (
+            Ch10ParseErrorPolicy(proto.parse_error_policy)
+            if proto.parse_error_policy
+            else Ch10ParseErrorPolicy.FAIL_ON_ERROR
+        )
+        return cls(
+            asset_name=proto.asset_name,
+            run_name=proto.run_name or None,
+            scale_values=proto.scale_values,
+            parse_error_policy=parse_error_policy,
+        )
+
+
 ImportConfig = Union[
     CsvImportConfig,
     ParquetFlatDatasetImportConfig,
@@ -1549,6 +1630,7 @@ ImportConfig = Union[
     Hdf5ImportConfig,
     UlogImportConfig,
     McapImportConfig,
+    Ch10ImportConfig,
 ]
 
 
