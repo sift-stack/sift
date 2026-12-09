@@ -77,11 +77,11 @@ service AutomationService {
   }
 }
 
-// AutomationTriggerActionKind is what a trigger does when it fires. v1 is
-// CANVAS_EVALUATION only.
+// AutomationTriggerActionKind is what a trigger does when it fires.
 enum AutomationTriggerActionKind {
   AUTOMATION_TRIGGER_ACTION_KIND_UNSPECIFIED = 0;
   AUTOMATION_TRIGGER_ACTION_KIND_CANVAS_EVALUATION = 1;
+  // Start a pipeline execution. Requires the pipeline-orchestrator feature flag.
 }
 
 // AutomationTriggerKind is the source that causes a trigger to fire.
@@ -155,6 +155,9 @@ message CanvasEvaluationActionParams {
   map<string, AutomationTriggerParamValue> param_json = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
+// PipelineActionParams is the PIPELINE template. An unpinned pipeline runs
+// its current version when the trigger fires.
+
 // AutomationTriggerActionParams is the public action_params shape, oneof by
 // action kind.
 message AutomationTriggerActionParams {
@@ -164,11 +167,12 @@ message AutomationTriggerActionParams {
 }
 
 // AutomationTrigger is a Canvas Scheduler rule: match a stopped run or fire
-// on a cron cadence, then dispatch (v1: EvaluateCanvas).
+// on a cron cadence, then evaluate a canvas or start a pipeline.
 message AutomationTrigger {
   string automation_trigger_id = 1 [(google.api.field_behavior) = REQUIRED];
   string organization_id = 2 [(google.api.field_behavior) = REQUIRED];
-  string canvas_id = 3 [(google.api.field_behavior) = REQUIRED];
+  // Empty for PIPELINE triggers, which name their pipeline in action_params.
+  string canvas_id = 3 [(google.api.field_behavior) = OPTIONAL];
   string name = 4 [(google.api.field_behavior) = REQUIRED];
   // Empty for SCHEDULE triggers (run match does not apply).
   AutomationTriggerMatchFilter match_filter = 5 [(google.api.field_behavior) = OPTIONAL];
@@ -237,7 +241,8 @@ message GetAutomationTriggerResponse {
 
 // The request for a call to `AutomationService_CreateAutomationTrigger`.
 message CreateAutomationTriggerRequest {
-  string canvas_id = 1 [(google.api.field_behavior) = REQUIRED];
+  // Required for CANVAS_EVALUATION. Leave empty for PIPELINE.
+  string canvas_id = 1 [(google.api.field_behavior) = OPTIONAL];
   string name = 2 [(google.api.field_behavior) = REQUIRED];
   AutomationTriggerMatchFilter match_filter = 3 [(google.api.field_behavior) = OPTIONAL];
   AutomationTriggerActionKind action_kind = 4 [(google.api.field_behavior) = REQUIRED];
@@ -286,8 +291,8 @@ message ListAutomationTriggersRequest {
   string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
 
   // CEL filter. Available fields: `automation_trigger_id`, `canvas_id`,
-  // `name`, `action_kind`, `trigger_kind`, `is_enabled`, `is_archived`,
-  // `archived_date`.
+  // `pipeline_id`, `name`, `action_kind`, `trigger_kind`, `is_enabled`,
+  // `is_archived`, `archived_date`.
   string filter = 3 [(google.api.field_behavior) = OPTIONAL];
 
   // Order-by. Available fields: `created_date`, `modified_date`, `name`,
@@ -344,6 +349,8 @@ message AutomationTriggeredEvent {
   optional string report_id = 15 [(google.api.field_behavior) = OPTIONAL];
   // Scheduled fire this row represents. Set on SCHEDULE only.
   optional google.protobuf.Timestamp scheduled_for = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Pipeline execution a PIPELINE trigger started. Unset for canvas
+  // evaluations and before dispatch.
 }
 
 // The request for a call to `AutomationService_ListAutomationTriggeredEvents`.

@@ -124,6 +124,11 @@ class _ArtifactEntityTypeEnumTypeWrapper(google.protobuf.internal.enum_type_wrap
     ARTIFACT_ENTITY_TYPE_ARTIFACT: _ArtifactEntityType.ValueType  # 5
     ARTIFACT_ENTITY_TYPE_TOOL_USE: _ArtifactEntityType.ValueType  # 6
     ARTIFACT_ENTITY_TYPE_CANVAS_EXECUTION: _ArtifactEntityType.ValueType  # 7
+    ARTIFACT_ENTITY_TYPE_CANVAS_CELL_EXECUTION: _ArtifactEntityType.ValueType  # 8
+    """The canvas cell execution that published this version. publish_artifact
+    writes a SOURCE link to it so a later check can tell this run's publish
+    from an earlier execution's revision of the same artifact.
+    """
 
 class ArtifactEntityType(_ArtifactEntityType, metaclass=_ArtifactEntityTypeEnumTypeWrapper):
     """The kind of entity an artifact link points at. entity_id is opaque: a UUID
@@ -139,6 +144,11 @@ ARTIFACT_ENTITY_TYPE_ASSET: ArtifactEntityType.ValueType  # 4
 ARTIFACT_ENTITY_TYPE_ARTIFACT: ArtifactEntityType.ValueType  # 5
 ARTIFACT_ENTITY_TYPE_TOOL_USE: ArtifactEntityType.ValueType  # 6
 ARTIFACT_ENTITY_TYPE_CANVAS_EXECUTION: ArtifactEntityType.ValueType  # 7
+ARTIFACT_ENTITY_TYPE_CANVAS_CELL_EXECUTION: ArtifactEntityType.ValueType  # 8
+"""The canvas cell execution that published this version. publish_artifact
+writes a SOURCE link to it so a later check can tell this run's publish
+from an earlier execution's revision of the same artifact.
+"""
 global___ArtifactEntityType = ArtifactEntityType
 
 @typing.final

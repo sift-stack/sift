@@ -458,6 +458,9 @@ impl serde::Serialize for Ch10Config {
         if self.scale_values {
             len += 1;
         }
+        if self.parse_error_policy != 0 {
+            len += 1;
+        }
         let mut struct_ser = serializer.serialize_struct("sift.data_imports.v2.Ch10Config", len)?;
         if !self.asset_name.is_empty() {
             struct_ser.serialize_field("assetName", &self.asset_name)?;
@@ -467,6 +470,11 @@ impl serde::Serialize for Ch10Config {
         }
         if self.scale_values {
             struct_ser.serialize_field("scaleValues", &self.scale_values)?;
+        }
+        if self.parse_error_policy != 0 {
+            let v = Ch10ParseErrorPolicy::try_from(self.parse_error_policy)
+                .map_err(|_| serde::ser::Error::custom(format!("Invalid variant {}", self.parse_error_policy)))?;
+            struct_ser.serialize_field("parseErrorPolicy", &v)?;
         }
         struct_ser.end()
     }
@@ -484,6 +492,8 @@ impl<'de> serde::Deserialize<'de> for Ch10Config {
             "runName",
             "scale_values",
             "scaleValues",
+            "parse_error_policy",
+            "parseErrorPolicy",
         ];
 
         #[allow(clippy::enum_variant_names)]
@@ -491,6 +501,7 @@ impl<'de> serde::Deserialize<'de> for Ch10Config {
             AssetName,
             RunName,
             ScaleValues,
+            ParseErrorPolicy,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -515,6 +526,7 @@ impl<'de> serde::Deserialize<'de> for Ch10Config {
                             "assetName" | "asset_name" => Ok(GeneratedField::AssetName),
                             "runName" | "run_name" => Ok(GeneratedField::RunName),
                             "scaleValues" | "scale_values" => Ok(GeneratedField::ScaleValues),
+                            "parseErrorPolicy" | "parse_error_policy" => Ok(GeneratedField::ParseErrorPolicy),
                             _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
                         }
                     }
@@ -537,6 +549,7 @@ impl<'de> serde::Deserialize<'de> for Ch10Config {
                 let mut asset_name__ = None;
                 let mut run_name__ = None;
                 let mut scale_values__ = None;
+                let mut parse_error_policy__ = None;
                 while let Some(k) = map_.next_key()? {
                     match k {
                         GeneratedField::AssetName => {
@@ -557,16 +570,97 @@ impl<'de> serde::Deserialize<'de> for Ch10Config {
                             }
                             scale_values__ = Some(map_.next_value()?);
                         }
+                        GeneratedField::ParseErrorPolicy => {
+                            if parse_error_policy__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("parseErrorPolicy"));
+                            }
+                            parse_error_policy__ = Some(map_.next_value::<Ch10ParseErrorPolicy>()? as i32);
+                        }
                     }
                 }
                 Ok(Ch10Config {
                     asset_name: asset_name__.unwrap_or_default(),
                     run_name: run_name__.unwrap_or_default(),
                     scale_values: scale_values__.unwrap_or_default(),
+                    parse_error_policy: parse_error_policy__.unwrap_or_default(),
                 })
             }
         }
         deserializer.deserialize_struct("sift.data_imports.v2.Ch10Config", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for Ch10ParseErrorPolicy {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        let variant = match self {
+            Self::Unspecified => "CH10_PARSE_ERROR_POLICY_UNSPECIFIED",
+            Self::FailOnError => "CH10_PARSE_ERROR_POLICY_FAIL_ON_ERROR",
+            Self::IgnoreError => "CH10_PARSE_ERROR_POLICY_IGNORE_ERROR",
+        };
+        serializer.serialize_str(variant)
+    }
+}
+impl<'de> serde::Deserialize<'de> for Ch10ParseErrorPolicy {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "CH10_PARSE_ERROR_POLICY_UNSPECIFIED",
+            "CH10_PARSE_ERROR_POLICY_FAIL_ON_ERROR",
+            "CH10_PARSE_ERROR_POLICY_IGNORE_ERROR",
+        ];
+
+        struct GeneratedVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = Ch10ParseErrorPolicy;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(formatter, "expected one of: {:?}", &FIELDS)
+            }
+
+            fn visit_i64<E>(self, v: i64) -> std::result::Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                i32::try_from(v)
+                    .ok()
+                    .and_then(|x| x.try_into().ok())
+                    .ok_or_else(|| {
+                        serde::de::Error::invalid_value(serde::de::Unexpected::Signed(v), &self)
+                    })
+            }
+
+            fn visit_u64<E>(self, v: u64) -> std::result::Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                i32::try_from(v)
+                    .ok()
+                    .and_then(|x| x.try_into().ok())
+                    .ok_or_else(|| {
+                        serde::de::Error::invalid_value(serde::de::Unexpected::Unsigned(v), &self)
+                    })
+            }
+
+            fn visit_str<E>(self, value: &str) -> std::result::Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                match value {
+                    "CH10_PARSE_ERROR_POLICY_UNSPECIFIED" => Ok(Ch10ParseErrorPolicy::Unspecified),
+                    "CH10_PARSE_ERROR_POLICY_FAIL_ON_ERROR" => Ok(Ch10ParseErrorPolicy::FailOnError),
+                    "CH10_PARSE_ERROR_POLICY_IGNORE_ERROR" => Ok(Ch10ParseErrorPolicy::IgnoreError),
+                    _ => Err(serde::de::Error::unknown_variant(value, FIELDS)),
+                }
+            }
+        }
+        deserializer.deserialize_any(GeneratedVisitor)
     }
 }
 impl serde::Serialize for CreateDataImportFromUploadRequest {

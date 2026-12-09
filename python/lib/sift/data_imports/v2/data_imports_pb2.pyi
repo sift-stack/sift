@@ -89,6 +89,29 @@ DATA_TYPE_KEY_ULOG: DataTypeKey.ValueType  # 7
 DATA_TYPE_KEY_MCAP: DataTypeKey.ValueType  # 8
 global___DataTypeKey = DataTypeKey
 
+class _Ch10ParseErrorPolicy:
+    ValueType = typing.NewType("ValueType", builtins.int)
+    V: typing_extensions.TypeAlias = ValueType
+
+class _Ch10ParseErrorPolicyEnumTypeWrapper(google.protobuf.internal.enum_type_wrapper._EnumTypeWrapper[_Ch10ParseErrorPolicy.ValueType], builtins.type):
+    DESCRIPTOR: google.protobuf.descriptor.EnumDescriptor
+    CH10_PARSE_ERROR_POLICY_UNSPECIFIED: _Ch10ParseErrorPolicy.ValueType  # 0
+    """Treated as CH10_PARSE_ERROR_POLICY_FAIL_ON_ERROR."""
+    CH10_PARSE_ERROR_POLICY_FAIL_ON_ERROR: _Ch10ParseErrorPolicy.ValueType  # 1
+    """Fail the import when a channel cannot be decoded."""
+    CH10_PARSE_ERROR_POLICY_IGNORE_ERROR: _Ch10ParseErrorPolicy.ValueType  # 2
+    """Import what decoded. Skipped channels surface as warnings."""
+
+class Ch10ParseErrorPolicy(_Ch10ParseErrorPolicy, metaclass=_Ch10ParseErrorPolicyEnumTypeWrapper): ...
+
+CH10_PARSE_ERROR_POLICY_UNSPECIFIED: Ch10ParseErrorPolicy.ValueType  # 0
+"""Treated as CH10_PARSE_ERROR_POLICY_FAIL_ON_ERROR."""
+CH10_PARSE_ERROR_POLICY_FAIL_ON_ERROR: Ch10ParseErrorPolicy.ValueType  # 1
+"""Fail the import when a channel cannot be decoded."""
+CH10_PARSE_ERROR_POLICY_IGNORE_ERROR: Ch10ParseErrorPolicy.ValueType  # 2
+"""Import what decoded. Skipped channels surface as warnings."""
+global___Ch10ParseErrorPolicy = Ch10ParseErrorPolicy
+
 class _TdmsFallbackMethod:
     ValueType = typing.NewType("ValueType", builtins.int)
     V: typing_extensions.TypeAlias = ValueType
@@ -590,17 +613,21 @@ class Ch10Config(google.protobuf.message.Message):
     ASSET_NAME_FIELD_NUMBER: builtins.int
     RUN_NAME_FIELD_NUMBER: builtins.int
     SCALE_VALUES_FIELD_NUMBER: builtins.int
+    PARSE_ERROR_POLICY_FIELD_NUMBER: builtins.int
     asset_name: builtins.str
     run_name: builtins.str
     scale_values: builtins.bool
+    parse_error_policy: global___Ch10ParseErrorPolicy.ValueType
+    """Analog channels that cannot be decoded. Defaults to failing the import."""
     def __init__(
         self,
         *,
         asset_name: builtins.str = ...,
         run_name: builtins.str = ...,
         scale_values: builtins.bool = ...,
+        parse_error_policy: global___Ch10ParseErrorPolicy.ValueType = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["asset_name", b"asset_name", "run_name", b"run_name", "scale_values", b"scale_values"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["asset_name", b"asset_name", "parse_error_policy", b"parse_error_policy", "run_name", b"run_name", "scale_values", b"scale_values"]) -> None: ...
 
 global___Ch10Config = Ch10Config
 

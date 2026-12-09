@@ -422,9 +422,7 @@ func (m *JSONSchema) CloneVT() *JSONSchema {
 	r.ReadOnly = m.ReadOnly
 	r.Example = m.Example
 	r.MultipleOf = m.MultipleOf
-	r.Maximum = m.Maximum
 	r.ExclusiveMaximum = m.ExclusiveMaximum
-	r.Minimum = m.Minimum
 	r.ExclusiveMinimum = m.ExclusiveMinimum
 	r.MaxLength = m.MaxLength
 	r.MinLength = m.MinLength
@@ -436,6 +434,14 @@ func (m *JSONSchema) CloneVT() *JSONSchema {
 	r.MinProperties = m.MinProperties
 	r.Format = m.Format
 	r.FieldConfiguration = m.FieldConfiguration.CloneVT()
+	if rhs := m.Maximum; rhs != nil {
+		tmpVal := *rhs
+		r.Maximum = &tmpVal
+	}
+	if rhs := m.Minimum; rhs != nil {
+		tmpVal := *rhs
+		r.Minimum = &tmpVal
+	}
 	if rhs := m.Required; rhs != nil {
 		tmpContainer := make([]string, len(rhs))
 		copy(tmpContainer, rhs)
@@ -1315,13 +1321,13 @@ func (this *JSONSchema) EqualVT(that *JSONSchema) bool {
 	if this.MultipleOf != that.MultipleOf {
 		return false
 	}
-	if this.Maximum != that.Maximum {
+	if p, q := this.Maximum, that.Maximum; (p == nil && q != nil) || (p != nil && (q == nil || *p != *q)) {
 		return false
 	}
 	if this.ExclusiveMaximum != that.ExclusiveMaximum {
 		return false
 	}
-	if this.Minimum != that.Minimum {
+	if p, q := this.Minimum, that.Minimum; (p == nil && q != nil) || (p != nil && (q == nil || *p != *q)) {
 		return false
 	}
 	if this.ExclusiveMinimum != that.ExclusiveMinimum {
@@ -3031,9 +3037,9 @@ func (m *JSONSchema) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i--
 		dAtA[i] = 0x70
 	}
-	if m.Minimum != 0 {
+	if m.Minimum != nil {
 		i -= 8
-		binary.LittleEndian.PutUint64(dAtA[i:], uint64(math.Float64bits(float64(m.Minimum))))
+		binary.LittleEndian.PutUint64(dAtA[i:], uint64(math.Float64bits(float64(*m.Minimum))))
 		i--
 		dAtA[i] = 0x69
 	}
@@ -3047,9 +3053,9 @@ func (m *JSONSchema) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i--
 		dAtA[i] = 0x60
 	}
-	if m.Maximum != 0 {
+	if m.Maximum != nil {
 		i -= 8
-		binary.LittleEndian.PutUint64(dAtA[i:], uint64(math.Float64bits(float64(m.Maximum))))
+		binary.LittleEndian.PutUint64(dAtA[i:], uint64(math.Float64bits(float64(*m.Maximum))))
 		i--
 		dAtA[i] = 0x59
 	}
@@ -4876,9 +4882,9 @@ func (m *JSONSchema) MarshalToSizedBufferVTStrict(dAtA []byte) (int, error) {
 		i--
 		dAtA[i] = 0x70
 	}
-	if m.Minimum != 0 {
+	if m.Minimum != nil {
 		i -= 8
-		binary.LittleEndian.PutUint64(dAtA[i:], uint64(math.Float64bits(float64(m.Minimum))))
+		binary.LittleEndian.PutUint64(dAtA[i:], uint64(math.Float64bits(float64(*m.Minimum))))
 		i--
 		dAtA[i] = 0x69
 	}
@@ -4892,9 +4898,9 @@ func (m *JSONSchema) MarshalToSizedBufferVTStrict(dAtA []byte) (int, error) {
 		i--
 		dAtA[i] = 0x60
 	}
-	if m.Maximum != 0 {
+	if m.Maximum != nil {
 		i -= 8
-		binary.LittleEndian.PutUint64(dAtA[i:], uint64(math.Float64bits(float64(m.Maximum))))
+		binary.LittleEndian.PutUint64(dAtA[i:], uint64(math.Float64bits(float64(*m.Maximum))))
 		i--
 		dAtA[i] = 0x59
 	}
@@ -5886,13 +5892,13 @@ func (m *JSONSchema) SizeVT() (n int) {
 	if m.MultipleOf != 0 {
 		n += 9
 	}
-	if m.Maximum != 0 {
+	if m.Maximum != nil {
 		n += 9
 	}
 	if m.ExclusiveMaximum {
 		n += 2
 	}
-	if m.Minimum != 0 {
+	if m.Minimum != nil {
 		n += 9
 	}
 	if m.ExclusiveMinimum {
@@ -10249,7 +10255,8 @@ func (m *JSONSchema) UnmarshalVT(dAtA []byte) error {
 			}
 			v = uint64(binary.LittleEndian.Uint64(dAtA[iNdEx:]))
 			iNdEx += 8
-			m.Maximum = float64(math.Float64frombits(v))
+			v2 := float64(math.Float64frombits(v))
+			m.Maximum = &v2
 		case 12:
 			if wireType != 0 {
 				return fmt.Errorf("proto: wrong wireType = %d for field ExclusiveMaximum", wireType)
@@ -10280,7 +10287,8 @@ func (m *JSONSchema) UnmarshalVT(dAtA []byte) error {
 			}
 			v = uint64(binary.LittleEndian.Uint64(dAtA[iNdEx:]))
 			iNdEx += 8
-			m.Minimum = float64(math.Float64frombits(v))
+			v2 := float64(math.Float64frombits(v))
+			m.Minimum = &v2
 		case 14:
 			if wireType != 0 {
 				return fmt.Errorf("proto: wrong wireType = %d for field ExclusiveMinimum", wireType)
@@ -16478,7 +16486,8 @@ func (m *JSONSchema) UnmarshalVTUnsafe(dAtA []byte) error {
 			}
 			v = uint64(binary.LittleEndian.Uint64(dAtA[iNdEx:]))
 			iNdEx += 8
-			m.Maximum = float64(math.Float64frombits(v))
+			v2 := float64(math.Float64frombits(v))
+			m.Maximum = &v2
 		case 12:
 			if wireType != 0 {
 				return fmt.Errorf("proto: wrong wireType = %d for field ExclusiveMaximum", wireType)
@@ -16509,7 +16518,8 @@ func (m *JSONSchema) UnmarshalVTUnsafe(dAtA []byte) error {
 			}
 			v = uint64(binary.LittleEndian.Uint64(dAtA[iNdEx:]))
 			iNdEx += 8
-			m.Minimum = float64(math.Float64frombits(v))
+			v2 := float64(math.Float64frombits(v))
+			m.Minimum = &v2
 		case 14:
 			if wireType != 0 {
 				return fmt.Errorf("proto: wrong wireType = %d for field ExclusiveMinimum", wireType)

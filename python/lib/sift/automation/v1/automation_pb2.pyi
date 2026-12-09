@@ -30,14 +30,14 @@ class _AutomationTriggerActionKindEnumTypeWrapper(google.protobuf.internal.enum_
     DESCRIPTOR: google.protobuf.descriptor.EnumDescriptor
     AUTOMATION_TRIGGER_ACTION_KIND_UNSPECIFIED: _AutomationTriggerActionKind.ValueType  # 0
     AUTOMATION_TRIGGER_ACTION_KIND_CANVAS_EVALUATION: _AutomationTriggerActionKind.ValueType  # 1
+    """Start a pipeline execution. Requires the pipeline-orchestrator feature flag."""
 
 class AutomationTriggerActionKind(_AutomationTriggerActionKind, metaclass=_AutomationTriggerActionKindEnumTypeWrapper):
-    """AutomationTriggerActionKind is what a trigger does when it fires. v1 is
-    CANVAS_EVALUATION only.
-    """
+    """AutomationTriggerActionKind is what a trigger does when it fires."""
 
 AUTOMATION_TRIGGER_ACTION_KIND_UNSPECIFIED: AutomationTriggerActionKind.ValueType  # 0
 AUTOMATION_TRIGGER_ACTION_KIND_CANVAS_EVALUATION: AutomationTriggerActionKind.ValueType  # 1
+"""Start a pipeline execution. Requires the pipeline-orchestrator feature flag."""
 global___AutomationTriggerActionKind = AutomationTriggerActionKind
 
 class _AutomationTriggerKind:
@@ -284,7 +284,10 @@ global___CanvasEvaluationActionParams = CanvasEvaluationActionParams
 
 @typing.final
 class AutomationTriggerActionParams(google.protobuf.message.Message):
-    """AutomationTriggerActionParams is the public action_params shape, oneof by
+    """PipelineActionParams is the PIPELINE template. An unpinned pipeline runs
+    its current version when the trigger fires.
+
+    AutomationTriggerActionParams is the public action_params shape, oneof by
     action kind.
     """
 
@@ -307,7 +310,7 @@ global___AutomationTriggerActionParams = AutomationTriggerActionParams
 @typing.final
 class AutomationTrigger(google.protobuf.message.Message):
     """AutomationTrigger is a Canvas Scheduler rule: match a stopped run or fire
-    on a cron cadence, then dispatch (v1: EvaluateCanvas).
+    on a cron cadence, then evaluate a canvas or start a pipeline.
     """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
@@ -338,6 +341,7 @@ class AutomationTrigger(google.protobuf.message.Message):
     automation_trigger_id: builtins.str
     organization_id: builtins.str
     canvas_id: builtins.str
+    """Empty for PIPELINE triggers, which name their pipeline in action_params."""
     name: builtins.str
     user_id: builtins.str
     """User the worker impersonates for EvaluateCanvas."""
@@ -496,6 +500,7 @@ class CreateAutomationTriggerRequest(google.protobuf.message.Message):
     CRON_EXPRESSION_FIELD_NUMBER: builtins.int
     TIMEZONE_FIELD_NUMBER: builtins.int
     canvas_id: builtins.str
+    """Required for CANVAS_EVALUATION. Leave empty for PIPELINE."""
     name: builtins.str
     action_kind: global___AutomationTriggerActionKind.ValueType
     is_enabled: builtins.bool
@@ -631,8 +636,8 @@ class ListAutomationTriggersRequest(google.protobuf.message.Message):
     page_token: builtins.str
     filter: builtins.str
     """CEL filter. Available fields: `automation_trigger_id`, `canvas_id`,
-    `name`, `action_kind`, `trigger_kind`, `is_enabled`, `is_archived`,
-    `archived_date`.
+    `pipeline_id`, `name`, `action_kind`, `trigger_kind`, `is_enabled`,
+    `is_archived`, `archived_date`.
     """
     order_by: builtins.str
     """Order-by. Available fields: `created_date`, `modified_date`, `name`,
@@ -750,7 +755,10 @@ class AutomationTriggeredEvent(google.protobuf.message.Message):
     def modified_date(self) -> google.protobuf.timestamp_pb2.Timestamp: ...
     @property
     def scheduled_for(self) -> google.protobuf.timestamp_pb2.Timestamp:
-        """Scheduled fire this row represents. Set on SCHEDULE only."""
+        """Scheduled fire this row represents. Set on SCHEDULE only.
+        Pipeline execution a PIPELINE trigger started. Unset for canvas
+        evaluations and before dispatch.
+        """
 
     def __init__(
         self,

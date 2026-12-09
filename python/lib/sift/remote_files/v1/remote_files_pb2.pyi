@@ -342,11 +342,12 @@ class ListRemoteFilesRequest(google.protobuf.message.Message):
     organization_id: builtins.str
     """This field is only required if your user belongs to multiple organizations."""
     order_by: builtins.str
-    """How to order the retrieved reports. Formatted as a comma-separated string i.e. "FIELD_NAME[ desc],...".
-    Available fields to order_by are `name`, `created_date` and `modified_date`.
-    If left empty, items are ordered by `created_date` in descending order (newest-first).
+    """How to order the retrieved remote files. Formatted as a comma-separated string i.e. "FIELD_NAME[ desc],...".
+    Available fields to order_by are `file_name`, `created_date` and `modified_date`.
+    If left empty, items are ordered by `file_name` in ascending order.
+    Ties are broken by `remote_file_id`.
     For more information about the format of this field, read [this](https://google.aip.dev/132#ordering)
-    Example: "created_date desc,modified_date"
+    Example: "created_date desc,file_name"
     """
     def __init__(
         self,
@@ -420,7 +421,10 @@ class CreateRemoteFileRequest(google.protobuf.message.Message):
     def audio_metadata(self) -> global___AudioMetadata: ...
     @property
     def metadata_values(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[sift.metadata.v1.metadata_pb2.MetadataValue]:
-        """The metadata values associated with this remote file."""
+        """The metadata values associated with this remote file.
+        Optional custom storage key for uploaded object that is not managed by the RemoteFileService.
+        When provided, caller is responsible for ensuring uniqueness to avoid collisions or API will return an error.
+        """
 
     def __init__(
         self,
