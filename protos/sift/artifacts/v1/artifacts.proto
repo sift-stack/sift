@@ -265,6 +265,10 @@ enum ArtifactEntityType {
   ARTIFACT_ENTITY_TYPE_ARTIFACT = 5;
   ARTIFACT_ENTITY_TYPE_TOOL_USE = 6;
   ARTIFACT_ENTITY_TYPE_CANVAS_EXECUTION = 7;
+  // The canvas cell execution that published this version. publish_artifact
+  // writes a SOURCE link to it so a later check can tell this run's publish
+  // from an earlier execution's revision of the same artifact.
+  ARTIFACT_ENTITY_TYPE_CANVAS_CELL_EXECUTION = 8;
 }
 
 // The container. Everything that varies by version lives on ArtifactVersion,

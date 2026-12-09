@@ -25,13 +25,12 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// AutomationTriggerActionKind is what a trigger does when it fires. v1 is
-// CANVAS_EVALUATION only.
+// AutomationTriggerActionKind is what a trigger does when it fires.
 type AutomationTriggerActionKind int32
 
 const (
 	AutomationTriggerActionKind_AUTOMATION_TRIGGER_ACTION_KIND_UNSPECIFIED       AutomationTriggerActionKind = 0
-	AutomationTriggerActionKind_AUTOMATION_TRIGGER_ACTION_KIND_CANVAS_EVALUATION AutomationTriggerActionKind = 1
+	AutomationTriggerActionKind_AUTOMATION_TRIGGER_ACTION_KIND_CANVAS_EVALUATION AutomationTriggerActionKind = 1 // Start a pipeline execution. Requires the pipeline-orchestrator feature flag.
 )
 
 // Enum value maps for AutomationTriggerActionKind.
@@ -687,7 +686,7 @@ type AutomationTriggerActionParams_CanvasEvaluation struct {
 func (*AutomationTriggerActionParams_CanvasEvaluation) isAutomationTriggerActionParams_Kind() {}
 
 // AutomationTrigger is a Canvas Scheduler rule: match a stopped run or fire
-// on a cron cadence, then dispatch (v1: EvaluateCanvas).
+// on a cron cadence, then evaluate a canvas or start a pipeline.
 type AutomationTrigger struct {
 	state         protoimpl.MessageState
 	sizeCache     protoimpl.SizeCache
@@ -695,8 +694,9 @@ type AutomationTrigger struct {
 
 	AutomationTriggerId string `protobuf:"bytes,1,opt,name=automation_trigger_id,json=automationTriggerId,proto3" json:"automation_trigger_id,omitempty"`
 	OrganizationId      string `protobuf:"bytes,2,opt,name=organization_id,json=organizationId,proto3" json:"organization_id,omitempty"`
-	CanvasId            string `protobuf:"bytes,3,opt,name=canvas_id,json=canvasId,proto3" json:"canvas_id,omitempty"`
-	Name                string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	// Empty for PIPELINE triggers, which name their pipeline in action_params.
+	CanvasId string `protobuf:"bytes,3,opt,name=canvas_id,json=canvasId,proto3" json:"canvas_id,omitempty"`
+	Name     string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	// Empty for SCHEDULE triggers (run match does not apply).
 	MatchFilter *AutomationTriggerMatchFilter `protobuf:"bytes,5,opt,name=match_filter,json=matchFilter,proto3" json:"match_filter,omitempty"`
 	// User the worker impersonates for EvaluateCanvas.
@@ -1034,6 +1034,7 @@ type CreateAutomationTriggerRequest struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
+	// Required for CANVAS_EVALUATION. Leave empty for PIPELINE.
 	CanvasId     string                         `protobuf:"bytes,1,opt,name=canvas_id,json=canvasId,proto3" json:"canvas_id,omitempty"`
 	Name         string                         `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	MatchFilter  *AutomationTriggerMatchFilter  `protobuf:"bytes,3,opt,name=match_filter,json=matchFilter,proto3" json:"match_filter,omitempty"`
@@ -1337,8 +1338,8 @@ type ListAutomationTriggersRequest struct {
 	PageSize  uint32 `protobuf:"varint,1,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	PageToken string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	// CEL filter. Available fields: `automation_trigger_id`, `canvas_id`,
-	// `name`, `action_kind`, `trigger_kind`, `is_enabled`, `is_archived`,
-	// `archived_date`.
+	// `pipeline_id`, `name`, `action_kind`, `trigger_kind`, `is_enabled`,
+	// `is_archived`, `archived_date`.
 	Filter string `protobuf:"bytes,3,opt,name=filter,proto3" json:"filter,omitempty"`
 	// Order-by. Available fields: `created_date`, `modified_date`, `name`,
 	// `next_fire_at`. Default: `created_date desc`.
@@ -1952,7 +1953,7 @@ var file_sift_automation_v1_automation_proto_rawDesc = []byte{
 	0x28, 0x09, 0x42, 0x04, 0xe2, 0x41, 0x01, 0x02, 0x52, 0x0e, 0x6f, 0x72, 0x67, 0x61, 0x6e, 0x69,
 	0x7a, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x49, 0x64, 0x12, 0x21, 0x0a, 0x09, 0x63, 0x61, 0x6e, 0x76,
 	0x61, 0x73, 0x5f, 0x69, 0x64, 0x18, 0x03, 0x20, 0x01, 0x28, 0x09, 0x42, 0x04, 0xe2, 0x41, 0x01,
-	0x02, 0x52, 0x08, 0x63, 0x61, 0x6e, 0x76, 0x61, 0x73, 0x49, 0x64, 0x12, 0x18, 0x0a, 0x04, 0x6e,
+	0x01, 0x52, 0x08, 0x63, 0x61, 0x6e, 0x76, 0x61, 0x73, 0x49, 0x64, 0x12, 0x18, 0x0a, 0x04, 0x6e,
 	0x61, 0x6d, 0x65, 0x18, 0x04, 0x20, 0x01, 0x28, 0x09, 0x42, 0x04, 0xe2, 0x41, 0x01, 0x02, 0x52,
 	0x04, 0x6e, 0x61, 0x6d, 0x65, 0x12, 0x59, 0x0a, 0x0c, 0x6d, 0x61, 0x74, 0x63, 0x68, 0x5f, 0x66,
 	0x69, 0x6c, 0x74, 0x65, 0x72, 0x18, 0x05, 0x20, 0x01, 0x28, 0x0b, 0x32, 0x30, 0x2e, 0x73, 0x69,
@@ -2054,7 +2055,7 @@ var file_sift_automation_v1_automation_proto_rawDesc = []byte{
 	0x65, 0x72, 0x22, 0x82, 0x07, 0x0a, 0x1e, 0x43, 0x72, 0x65, 0x61, 0x74, 0x65, 0x41, 0x75, 0x74,
 	0x6f, 0x6d, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x54, 0x72, 0x69, 0x67, 0x67, 0x65, 0x72, 0x52, 0x65,
 	0x71, 0x75, 0x65, 0x73, 0x74, 0x12, 0x21, 0x0a, 0x09, 0x63, 0x61, 0x6e, 0x76, 0x61, 0x73, 0x5f,
-	0x69, 0x64, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x42, 0x04, 0xe2, 0x41, 0x01, 0x02, 0x52, 0x08,
+	0x69, 0x64, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x42, 0x04, 0xe2, 0x41, 0x01, 0x01, 0x52, 0x08,
 	0x63, 0x61, 0x6e, 0x76, 0x61, 0x73, 0x49, 0x64, 0x12, 0x18, 0x0a, 0x04, 0x6e, 0x61, 0x6d, 0x65,
 	0x18, 0x02, 0x20, 0x01, 0x28, 0x09, 0x42, 0x04, 0xe2, 0x41, 0x01, 0x02, 0x52, 0x04, 0x6e, 0x61,
 	0x6d, 0x65, 0x12, 0x59, 0x0a, 0x0c, 0x6d, 0x61, 0x74, 0x63, 0x68, 0x5f, 0x66, 0x69, 0x6c, 0x74,

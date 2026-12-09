@@ -16,6 +16,8 @@ SUPPORTED_LANGS=(go python rust)
 TMP_DIR="tmp"
 BUF_CONF="protos/buf.yaml"
 OUTPUT_PROTOS="${TMP_DIR}/protos"
+# First buf release that reads v2 templates, like rust/crates/sift_rs/buf.gen.yaml.
+MIN_BUF_VERSION="1.32.0"
 
 USAGE=$(cat<<EOT
 Compile protocol buffers into supported target languages.
@@ -99,15 +101,18 @@ gen_protos() {
       if [[ -d "$lang/crates/sift_rs/src/gen" ]]; then
         rm -rf "$lang/crates/sift_rs/src/gen"
       fi
-      buf generate "$OUTPUT_PROTOS" --template "$lang/crates/sift_rs/buf.gen.yaml" --output "$lang/crates/sift_rs" --path "$OUTPUT_PROTOS/sift"
+      buf generate "$OUTPUT_PROTOS" --template "$lang/crates/sift_rs/buf.gen.yaml" --output "$lang/crates/sift_rs" --path "$OUTPUT_PROTOS/sift" \
+        || err_and_exit "failed"
     elif [[ "$lang" == "go" ]]; then
-      # Clean old generated files to avoid stale code
+      # Clean old generated files to avoid stale code. Keep go/gen/staticcheck.conf.
       if [[ -d "$lang/gen" ]]; then
-        rm -rf "$lang/gen"
+        find "$lang/gen" -name '*.go' -delete
       fi
-      buf generate "$OUTPUT_PROTOS" --template "$lang/buf.gen.yaml" --output "$lang"
+      buf generate "$OUTPUT_PROTOS" --template "$lang/buf.gen.yaml" --output "$lang" \
+        || err_and_exit "failed"
     else
-      buf generate "$OUTPUT_PROTOS" --template "$lang/buf.gen.yaml" --output "$lang" --path "$OUTPUT_PROTOS/sift"
+      buf generate "$OUTPUT_PROTOS" --template "$lang/buf.gen.yaml" --output "$lang" --path "$OUTPUT_PROTOS/sift" \
+        || err_and_exit "failed"
     fi
     echo "ok"
 
@@ -123,6 +128,11 @@ gen_protos() {
 
 if [[ ! -f $(which buf) ]]; then
   err_and_exit "Missing 'buf' command. Make sure it is installed and in the path."
+fi
+
+BUF_VERSION=$(buf --version)
+if [[ $(printf '%s\n' "$MIN_BUF_VERSION" "$BUF_VERSION" | sort -V | head -n 1) != "$MIN_BUF_VERSION" ]]; then
+  err_and_exit "buf $BUF_VERSION at $(which buf) is too old. Need $MIN_BUF_VERSION or newer."
 fi
 
 if [[ ! -d protos ]]; then

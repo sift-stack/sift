@@ -689,11 +689,12 @@ type ListRemoteFilesRequest struct {
 	Filter string `protobuf:"bytes,3,opt,name=filter,proto3" json:"filter,omitempty"`
 	// This field is only required if your user belongs to multiple organizations.
 	OrganizationId string `protobuf:"bytes,4,opt,name=organization_id,json=organizationId,proto3" json:"organization_id,omitempty"`
-	// How to order the retrieved reports. Formatted as a comma-separated string i.e. "FIELD_NAME[ desc],...".
-	// Available fields to order_by are `name`, `created_date` and `modified_date`.
-	// If left empty, items are ordered by `created_date` in descending order (newest-first).
+	// How to order the retrieved remote files. Formatted as a comma-separated string i.e. "FIELD_NAME[ desc],...".
+	// Available fields to order_by are `file_name`, `created_date` and `modified_date`.
+	// If left empty, items are ordered by `file_name` in ascending order.
+	// Ties are broken by `remote_file_id`.
 	// For more information about the format of this field, read [this](https://google.aip.dev/132#ordering)
-	// Example: "created_date desc,modified_date"
+	// Example: "created_date desc,file_name"
 	OrderBy string `protobuf:"bytes,5,opt,name=order_by,json=orderBy,proto3" json:"order_by,omitempty"`
 }
 

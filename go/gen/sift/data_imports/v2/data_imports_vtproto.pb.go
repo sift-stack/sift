@@ -254,6 +254,7 @@ func (m *Ch10Config) CloneVT() *Ch10Config {
 	r.AssetName = m.AssetName
 	r.RunName = m.RunName
 	r.ScaleValues = m.ScaleValues
+	r.ParseErrorPolicy = m.ParseErrorPolicy
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = make([]byte, len(m.unknownFields))
 		copy(r.unknownFields, m.unknownFields)
@@ -1346,6 +1347,9 @@ func (this *Ch10Config) EqualVT(that *Ch10Config) bool {
 		return false
 	}
 	if this.ScaleValues != that.ScaleValues {
+		return false
+	}
+	if this.ParseErrorPolicy != that.ParseErrorPolicy {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -3613,6 +3617,11 @@ func (m *Ch10Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
+	}
+	if m.ParseErrorPolicy != 0 {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.ParseErrorPolicy))
+		i--
+		dAtA[i] = 0x20
 	}
 	if m.ScaleValues {
 		i--
@@ -6476,6 +6485,11 @@ func (m *Ch10Config) MarshalToSizedBufferVTStrict(dAtA []byte) (int, error) {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
 	}
+	if m.ParseErrorPolicy != 0 {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.ParseErrorPolicy))
+		i--
+		dAtA[i] = 0x20
+	}
 	if m.ScaleValues {
 		i--
 		if m.ScaleValues {
@@ -8923,6 +8937,9 @@ func (m *Ch10Config) SizeVT() (n int) {
 	}
 	if m.ScaleValues {
 		n += 2
+	}
+	if m.ParseErrorPolicy != 0 {
+		n += 1 + protohelpers.SizeOfVarint(uint64(m.ParseErrorPolicy))
 	}
 	n += len(m.unknownFields)
 	return n
@@ -11887,6 +11904,25 @@ func (m *Ch10Config) UnmarshalVT(dAtA []byte) error {
 				}
 			}
 			m.ScaleValues = bool(v != 0)
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ParseErrorPolicy", wireType)
+			}
+			m.ParseErrorPolicy = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.ParseErrorPolicy |= Ch10ParseErrorPolicy(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protohelpers.Skip(dAtA[iNdEx:])
@@ -19469,6 +19505,25 @@ func (m *Ch10Config) UnmarshalVTUnsafe(dAtA []byte) error {
 				}
 			}
 			m.ScaleValues = bool(v != 0)
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ParseErrorPolicy", wireType)
+			}
+			m.ParseErrorPolicy = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.ParseErrorPolicy |= Ch10ParseErrorPolicy(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protohelpers.Skip(dAtA[iNdEx:])
