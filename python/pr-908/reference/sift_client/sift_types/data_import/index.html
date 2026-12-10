@@ -8733,7 +8733,7 @@ You're not viewing the latest version.
    (sift_client.sift_types.data_import.Ch10ImportConfig)" href="#sift_client.sift_types.data_import.Ch10ImportConfig">Ch10ImportConfig</a></code></td>
             <td class="doc-class-details">
               <div class="doc-md-description">
-                <p>Configuration for importing an IRIG 106 Chapter 10 (<code>.ch10</code>) file.</p>
+                <p>Configuration for importing an IRIG 106 Chapter 10 (<code>.ch10</code> or <code>.c10</code>) file.</p>
               </div>
             </td>
           </tr>
@@ -8993,7 +8993,14 @@ You're not viewing the latest version.
       class-attribute
       instance-attribute
    (sift_client.sift_types.data_import.DataTypeKey.CH10)" href="#sift_client.sift_types.data_import.DataTypeKey.CH10">CH10</a></span><span class="p">,</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="p">}</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="s2">&quot;.c10&quot;</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="            CH10
+
+
+  
+      class-attribute
+      instance-attribute
+   (sift_client.sift_types.data_import.DataTypeKey.CH10)" href="#sift_client.sift_types.data_import.DataTypeKey.CH10">CH10</a></span><span class="p">,</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="p">}</span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
@@ -19763,7 +19770,7 @@ that entry becomes, so it can be changed on a detected config.</p>
       pydantic-model
    (sift_client.sift_types.data_import.ImportConfigBase)" href="#sift_client.sift_types.data_import.ImportConfigBase">ImportConfigBase</a></code></p>
 
-        <p>Configuration for importing an IRIG 106 Chapter 10 (<code>.ch10</code>) file.</p>
+        <p>Configuration for importing an IRIG 106 Chapter 10 (<code>.ch10</code> or <code>.c10</code>) file.</p>
 <p>The server decodes the file and finds its channels during the import, so
 there is nothing to detect. A Chapter 10 import can't append to an
 existing run, so <code>run_id</code> is not supported.</p>
