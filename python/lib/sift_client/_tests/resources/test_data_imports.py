@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 from google.protobuf.timestamp_pb2 import Timestamp
 from sift.common.type.v1.channel_config_pb2 import ChannelConfig as ChannelConfigProto
+from sift.data_imports.v2 import data_imports_pb2
 from sift.data_imports.v2.data_imports_pb2 import (
     DATA_IMPORT_STATUS_FAILED,
     DATA_IMPORT_STATUS_SUCCEEDED,
@@ -35,6 +36,7 @@ from sift.data_imports.v2.data_imports_pb2 import (
     ParquetTimeColumn as ParquetTimeColumnProto,
 )
 
+from sift_client._internal.low_level_wrappers.data_imports import DataImportsLowLevelClient
 from sift_client._internal.util.data_imports import (
     parse_parquet_detect_response,
     resolve_data_type_key,
@@ -44,6 +46,8 @@ from sift_client._tests.sift_types.channel_time import assert_axis_matches_chann
 from sift_client.resources import DataImportAPI, DataImportAPIAsync
 from sift_client.sift_types.channel import ChannelBitFieldElement, ChannelDataType
 from sift_client.sift_types.data_import import (
+    Ch10ImportConfig,
+    Ch10ParseErrorPolicy,
     CsvDataColumn,
     CsvImportConfig,
     CsvTimeColumn,
@@ -635,6 +639,65 @@ class TestMcapConfig:
             self._config()["nonexistent"]
 
 
+class TestCh10Config:
+    def test_to_proto(self):
+        proto = Ch10ImportConfig(
+            asset_name="a",
+            run_name="r",
+            scale_values=True,
+            parse_error_policy=Ch10ParseErrorPolicy.IGNORE_ERROR,
+        )._to_proto()
+        assert proto.asset_name == "a"
+        assert proto.run_name == "r"
+        assert proto.scale_values is True
+        assert proto.parse_error_policy == Ch10ParseErrorPolicy.IGNORE_ERROR.value
+
+    def test_to_proto_defaults(self):
+        proto = Ch10ImportConfig(asset_name="a")._to_proto()
+        assert proto.run_name == ""
+        assert proto.scale_values is False
+        assert proto.parse_error_policy == Ch10ParseErrorPolicy.FAIL_ON_ERROR.value
+
+    def test_from_proto_round_trip(self):
+        config = Ch10ImportConfig(
+            asset_name="a",
+            run_name="r",
+            scale_values=True,
+            parse_error_policy=Ch10ParseErrorPolicy.IGNORE_ERROR,
+        )
+        restored = Ch10ImportConfig._from_proto(config._to_proto())
+        assert restored.model_dump() == config.model_dump()
+
+    def test_from_proto_unspecified_policy_is_fail_on_error(self):
+        from sift.data_imports.v2.data_imports_pb2 import Ch10Config as Ch10ConfigProto
+
+        restored = Ch10ImportConfig._from_proto(Ch10ConfigProto(asset_name="a"))
+        assert restored.parse_error_policy == Ch10ParseErrorPolicy.FAIL_ON_ERROR
+
+    def test_run_id_rejected(self):
+        with pytest.raises(ValueError, match="existing run"):
+            Ch10ImportConfig(asset_name="a", run_id="run_123")._to_proto()
+
+
+@pytest.mark.parametrize(
+    ("config_cls", "proto_cls"),
+    [
+        (CsvImportConfig, CsvConfig),
+        (ParquetFlatDatasetImportConfig, ParquetConfig),
+        (ParquetSingleChannelPerRowImportConfig, ParquetConfig),
+        (TdmsImportConfig, data_imports_pb2.TDMSConfig),
+        (UlogImportConfig, data_imports_pb2.UlogConfig),
+        (McapImportConfig, data_imports_pb2.McapConfig),
+        (Ch10ImportConfig, data_imports_pb2.Ch10Config),
+    ],
+)
+def test_from_proto_keeps_proto(config_cls, proto_cls):
+    proto = proto_cls(asset_name="a")
+    config = config_cls._from_proto(proto)
+    assert config.proto is proto
+    assert "proto" not in config.model_dump()
+
+
 class TestImportFromPathClearsDetectedChannels:
     """Auto-detected ULog and MCAP configs import with an empty channel list
     so the server imports every channel instead of strictly filtering on a
@@ -842,6 +905,10 @@ class TestResolveDataTypeKey:
 
     def test_mcap_extension_uses_map(self):
         assert resolve_data_type_key(".mcap", None) == DataTypeKey.MCAP
+
+    def test_ch10_extension_uses_map(self):
+        assert resolve_data_type_key(".ch10", None) == DataTypeKey.CH10
+        assert resolve_data_type_key(".c10", None) == DataTypeKey.CH10
 
     def test_explicit_data_type_overrides_extension(self):
         result = resolve_data_type_key(".csv", DataTypeKey.TDMS)
@@ -2314,3 +2381,84 @@ class TestImportFromPathBatch:
         assert create_from_upload.await_count == 2
         assert create_from_upload.await_args_list[0].args[0] is supplied
         assert create_from_upload.await_args_list[1].args[0] is supplied
+
+
+class TestImportFromPathCh10:
+    """A Chapter 10 file skips detection and imports with a default config."""
+
+    def _api(self, tmp_path, *names):
+        for name in names:
+            (tmp_path / name).write_bytes(b"")
+        detect = AsyncMock()
+        create_from_upload = AsyncMock(return_value=("import_1", "url"))
+        create_batch_from_upload = AsyncMock(return_value=("import_1", "url"))
+        low_level = MagicMock()
+        low_level.create_from_upload = create_from_upload
+        low_level.create_batch_from_upload = create_batch_from_upload
+        api = DataImportAPIAsync(MagicMock())
+        api.detect_config = detect
+        api._low_level_client = low_level
+        api.client.async_.jobs.get = AsyncMock(return_value=MagicMock())
+        return api, detect, create_from_upload, create_batch_from_upload
+
+    @pytest.mark.asyncio
+    async def test_default_config_without_detect(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(
+            "sift_client.resources.data_imports.upload_file", lambda *_a, **_k: {"jobId": "j1"}
+        )
+        api, detect, create_from_upload, _ = self._api(tmp_path, "flight.ch10")
+
+        await api.import_from_path(tmp_path / "flight.ch10", asset="my_asset", show_progress=False)
+
+        detect.assert_not_awaited()
+        call = create_from_upload.await_args
+        assert call is not None
+        assert call.args[0] == Ch10ImportConfig(asset_name="my_asset", run_name="flight.ch10")
+
+    @pytest.mark.asyncio
+    async def test_run_rejected_before_upload(self, tmp_path):
+        api, _, _, _ = self._api(tmp_path, "flight.ch10")
+        grpc_client = MagicMock()
+        api._low_level_client = DataImportsLowLevelClient(grpc_client=grpc_client)
+
+        with pytest.raises(ValueError, match="existing run"):
+            await api.import_from_path(
+                tmp_path / "flight.ch10", asset="my_asset", run="run_123", show_progress=False
+            )
+
+        grpc_client.get_stub.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_list_rejected_before_detect(self, tmp_path):
+        api, detect, _, create_batch_from_upload = self._api(tmp_path, "run.csv", "flight.ch10")
+
+        with pytest.raises(ValueError, match="in a list"):
+            await api.import_from_path(
+                [tmp_path / "run.csv", tmp_path / "flight.ch10"],
+                asset="my_asset",
+                show_progress=False,
+            )
+
+        detect.assert_not_awaited()
+        create_batch_from_upload.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_list_rejects_supplied_ch10_config(self, tmp_path):
+        api, detect, _, _ = self._api(tmp_path, "run.csv", "flight.bin")
+
+        with pytest.raises(ValueError, match="in a list"):
+            await api.import_from_path(
+                [tmp_path / "run.csv", tmp_path / "flight.bin"],
+                config={tmp_path / "flight.bin": Ch10ImportConfig(asset_name="")},
+                asset="my_asset",
+                show_progress=False,
+            )
+
+        detect.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_detect_config_raises(self, tmp_path):
+        (tmp_path / "flight.ch10").write_bytes(b"")
+
+        with pytest.raises(ValueError, match="no config to detect"):
+            await _data_imports_api(MagicMock()).detect_config(tmp_path / "flight.ch10")

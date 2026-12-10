@@ -21,6 +21,7 @@ from sift_client.sift_types.asset import Asset
 from sift_client.sift_types.data_import import (
     DATA_TYPE_KEY_TO_PROTO,
     EXTENSION_TO_DATA_TYPE_KEY,
+    Ch10ImportConfig,
     DataImport,
     DataTypeKey,
     ImportConfig,
@@ -158,6 +159,8 @@ class DataImportAPIAsync(ResourceBase):
 
         When ``config`` is omitted the file format is auto-detected via
         ``detect_config`` (CSV, Parquet, HDF5, TDMS, ULog, and MCAP).
+        A Chapter 10 (``.ch10`` or ``.c10``) file has nothing to detect, so it
+        uses a default ``Ch10ImportConfig``.
         When ``asset`` is provided it overrides the config value;
         otherwise the config's ``asset_name`` is used.
         If neither ``run`` nor ``run_name`` is provided (and none is
@@ -231,23 +234,24 @@ class DataImportAPIAsync(ResourceBase):
                 extension alone is ambiguous. Only used when ``config`` is
                 not provided.
             time_format: Time format override for CSV, Parquet, HDF5, and TDMS.
-                Ignored for ULog and MCAP. When omitted, CSV, Parquet, and
-                HDF5 use the detected format if available, otherwise
-                ``TimeFormat.ABSOLUTE_UNIX_NANOSECONDS``. TDMS keeps its
-                detected/default time handling. Only used when ``config`` is
-                not provided.
+                Ignored for ULog, MCAP, and Chapter 10. When omitted, CSV,
+                Parquet, and HDF5 use the detected format if available,
+                otherwise ``TimeFormat.ABSOLUTE_UNIX_NANOSECONDS``. TDMS keeps
+                its detected/default time handling. Only used when ``config``
+                is not provided.
             relative_start_time: Start time for a relative time format.
                 A string is parsed with ``pd.Timestamp``; a string or
                 ``pd.Timestamp`` keeps nanosecond precision.
                 For ULog, this is the log start time and takes precedence
                 over the log's GPS fix. For MCAP, set it only for logs whose
                 ``log_time`` is not on the Unix epoch; ``log_time`` is then
-                read as nanoseconds elapsed from this time. For other
-                formats, it is required with a relative time format and
-                ignored with a warning otherwise. Only used when ``config``
-                is not provided.
+                read as nanoseconds elapsed from this time. Ignored for
+                Chapter 10. For other formats, it is required with a
+                relative time format and ignored with a warning otherwise.
+                Only used when ``config`` is not provided.
             run: ``Run`` object or run ID string to import into an existing
-                run. Mutually exclusive with ``run_name``.
+                run. Mutually exclusive with ``run_name``. Not supported for
+                Chapter 10.
             run_name: Name for a new run. Defaults to the filename if
                 neither ``run`` nor ``run_name`` is set. For a list of paths,
                 the default is the first file's name.
@@ -271,7 +275,8 @@ class DataImportAPIAsync(ResourceBase):
                 paths is empty, contains duplicate file names, or omits
                 ``asset``. Also if one config is passed with two or more
                 paths, or a config mapping names a path that is not in the
-                list.
+                list. Also if a list of paths includes a Chapter 10 file, or
+                ``run`` is set for one.
         """
         paths = _paths_from_argument(file_path)
         if not paths:
@@ -289,23 +294,37 @@ class DataImportAPIAsync(ResourceBase):
                 raise FileNotFoundError(f"File not found: {path}")
         if len(paths) > 1 and asset is None:
             raise ValueError("'asset' is required to import more than one file.")
-        prepared: list[ImportConfig] = []
-        for path in paths:
-            # A known extension selects its format, so data_type can describe
-            # the Parquet or HDF5 files in a mixed list. One file keeps the
-            # override the caller passed.
-            file_data_type = data_type
-            if len(paths) > 1 and path.suffix.lower() in EXTENSION_TO_DATA_TYPE_KEY:
-                file_data_type = None
-            prepared.append(
-                await self._config_for_upload(
-                    path,
-                    supplied[path],
-                    data_type=file_data_type,
-                    time_format=time_format,
-                    relative_start_time=relative_start_time,
-                )
+        # A known extension selects its format, so data_type can describe
+        # the Parquet or HDF5 files in a mixed list. One file keeps the
+        # override the caller passed.
+        data_types = {
+            path: None
+            if len(paths) > 1 and path.suffix.lower() in EXTENSION_TO_DATA_TYPE_KEY
+            else data_type
+            for path in paths
+        }
+        # Batch imports have no Chapter 10 config. Fail before detecting any file.
+        if len(paths) > 1 and any(
+            isinstance(supplied[path], Ch10ImportConfig)
+            or (
+                supplied[path] is None
+                and resolve_data_type_key(path.suffix.lower(), data_types[path]) == DataTypeKey.CH10
             )
+            for path in paths
+        ):
+            raise ValueError(
+                "Chapter 10 files can't be imported in a list. Import each one on its own."
+            )
+        prepared: list[ImportConfig] = [
+            await self._config_for_upload(
+                path,
+                supplied[path],
+                data_type=data_types[path],
+                time_format=time_format,
+                relative_start_time=relative_start_time,
+            )
+            for path in paths
+        ]
 
         asset_name, run_id, resolved_run_name = _import_target(
             paths, prepared, asset, run, run_name
@@ -377,14 +396,18 @@ class DataImportAPIAsync(ResourceBase):
 
         A detected ULog or MCAP config drops its channel list so the server
         imports every channel. A supplied config keeps the channels you set.
+        A Chapter 10 file has nothing to detect and gets a default config.
         """
         if config is None:
-            config = await self._detect_import_config(
-                path,
-                data_type=data_type,
-                time_format=time_format,
-                relative_start_time=relative_start_time,
-            )
+            if resolve_data_type_key(path.suffix.lower(), data_type) == DataTypeKey.CH10:
+                config = Ch10ImportConfig(asset_name="")
+            else:
+                config = await self._detect_import_config(
+                    path,
+                    data_type=data_type,
+                    time_format=time_format,
+                    relative_start_time=relative_start_time,
+                )
         await self._prepare_import_file(config, path)
         return config
 
@@ -561,7 +584,9 @@ class DataImportAPIAsync(ResourceBase):
         client.
 
         CSV, Parquet, HDF5, TDMS, ULog, and MCAP files are supported for
-        auto-detection.
+        auto-detection. Chapter 10 files have nothing to detect: pass a
+        ``Ch10ImportConfig`` to ``import_from_path``, or omit ``config``
+        there to use the defaults.
 
         For CSV files, the server scans the first two rows for an optional
         JSON metadata row. Row 1 is checked first; row 2 is checked only
@@ -625,14 +650,20 @@ class DataImportAPIAsync(ResourceBase):
         Raises:
             FileNotFoundError: If the file does not exist.
             ValueError: If the file extension is unsupported, no supported
-                configuration could be detected, or ``data_type`` was
-                omitted for a file format that requires a variant.
+                configuration could be detected, ``data_type`` was
+                omitted for a file format that requires a variant, or the
+                file is Chapter 10.
         """
         path = Path(file_path)
         if not path.is_file():
             raise FileNotFoundError(f"File not found: {file_path}")
 
         data_type_key = resolve_data_type_key(path.suffix.lower(), data_type)
+        if data_type_key == DataTypeKey.CH10:
+            raise ValueError(
+                "Chapter 10 files have no config to detect. Pass a Ch10ImportConfig "
+                "to import_from_path, or omit 'config' to use the defaults."
+            )
         if isinstance(relative_start_time, str):
             relative_start_time = to_timestamp_nanos(relative_start_time)
         config = await self._detect_config_for_type(
