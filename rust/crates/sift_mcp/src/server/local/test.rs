@@ -31,7 +31,8 @@ const INSTALL_COMMAND: &str =
 const EXPECTED_BASE_INSTRUCTIONS: &str = concat!(
     "Call `check_for_updates` once at the start of each session, before you call any other Sift tool. ",
     "If it reports `update_available`, relay its `message` and exact ",
-    "`install_command` to the user. If the check is unavailable, continue with ",
+    "`install_command` to the user. Relay its `hosted_mcp_notice` once per session regardless of status. ",
+    "Do not change the user's MCP configuration unless asked. If the check is unavailable, continue with ",
     "the requested Sift task. Use Sift tools for telemetry discovery, analysis, ",
     "and ingestion. Run `sift-cli agent doctor` for read-only integration ",
     "diagnosis, `sift-cli agent install` for first setup, and `sift-cli agent ",
@@ -385,6 +386,8 @@ async fn ignored_update_tool_is_not_advertised() {
     let instructions = ServerHandler::get_info(&server).instructions.unwrap();
     assert!(instructions.contains(&update.message()));
     assert!(!instructions.contains("check_for_updates"));
+    assert!(!instructions.contains("hosted_mcp_notice"));
+    assert!(!instructions.contains("/documentation/integrate/hosted-mcp"));
     assert!(
         server
             .tools()
@@ -805,6 +808,39 @@ async fn tool_call_sends_its_client_event() {
 }
 
 #[tokio::test]
+async fn current_update_tool_includes_hosted_setup_without_reporting_an_update() {
+    let current = UpdateCheck::Current {
+        current_version: "0.9.2".to_string(),
+        latest_version: "0.9.2".to_string(),
+    };
+    let (mut reader, mut writer, server) = initialized_client(Some(receiver(current)), 0).await;
+    let _initialize = read_json(&mut reader).await;
+    writer
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
+        .await
+        .unwrap();
+    writer
+        .write_all(
+            b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"check_for_updates\",\"arguments\":{}}}\n",
+        )
+        .await
+        .unwrap();
+    let response = read_json(&mut reader).await;
+    let body = &response["result"]["structuredContent"];
+    assert_eq!(body["status"], "current");
+    assert_eq!(body["current_version"], "0.9.2");
+    assert_eq!(body["latest_version"], "0.9.2");
+    assert!(body.get("install_command").is_none());
+    let notice = body["hosted_mcp_notice"].as_str().unwrap();
+    assert!(notice.contains("https://docs.siftstack.com/documentation/integrate/hosted-mcp"));
+    assert!(notice.contains("must have hosted MCP enabled"));
+    let text = response["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with("sift-cli 0.9.2 is current; latest is 0.9.2."));
+    assert!(text.contains(notice));
+    finish(reader, writer, server).await;
+}
+
+#[tokio::test]
 async fn update_tool_waits_for_the_background_check_and_returns_the_install_command() {
     let (sender, update_check) = watch::channel(UpdateCheck::Checking {
         current_version: "0.3.0".to_string(),
@@ -923,6 +959,8 @@ async fn disabled_update_check_is_not_advertised() {
     let initialize = read_json(&mut reader).await;
     let instructions = initialize["result"]["instructions"].as_str().unwrap();
     assert!(!instructions.contains("check_for_updates"));
+    assert!(!instructions.contains("hosted_mcp_notice"));
+    assert!(!instructions.contains("/documentation/integrate/hosted-mcp"));
 
     writer
         .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
