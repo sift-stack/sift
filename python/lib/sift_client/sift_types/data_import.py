@@ -4,10 +4,10 @@ import warnings
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from enum import Enum
-from typing import TYPE_CHECKING, ClassVar, Union
+from typing import TYPE_CHECKING, Any, ClassVar, Union
 
 import pandas as pd  # noqa: TC002
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sift.common.type.v1.channel_config_pb2 import ChannelConfig as ChannelConfigProto
 from sift.common.type.v1.channel_enum_type_pb2 import ChannelEnumType as ChannelEnumTypeProto
 from sift.data_imports.v2.data_imports_pb2 import (
@@ -330,6 +330,8 @@ class ImportConfigBase(BaseModel, ABC):
         asset_name: Name of the asset to import data into.
         run_name: Name for the run. Ignored if ``run_id`` is set.
         run_id: ID of an existing run to append data to.
+        proto: The proto this config was built from, if any. For reference
+            only. Edits to the config don't change it.
     """
 
     # pd.Timestamp (relative_start_time) has no pydantic schema, so it is
@@ -339,6 +341,7 @@ class ImportConfigBase(BaseModel, ABC):
     asset_name: str
     run_name: str | None = None
     run_id: str | None = None
+    proto: Any | None = Field(default=None, exclude=True)
 
     @abstractmethod
     def _get_time_format(self) -> TimeFormat | None:
@@ -503,6 +506,7 @@ class CsvImportConfig(ImportConfigBase):
             for col_num, ch_cfg in proto.data_columns.items()
         ]
         return cls(
+            proto=proto,
             asset_name=proto.asset_name,
             run_name=proto.run_name or None,
             run_id=proto.run_id or None,
@@ -670,6 +674,7 @@ class ParquetFlatDatasetImportConfig(ImportConfigBase):
         ]
         mode = proto.complex_types_import_mode
         return cls(
+            proto=proto,
             asset_name=proto.asset_name,
             run_name=proto.run_name or None,
             run_id=proto.run_id or None,
@@ -820,6 +825,7 @@ class ParquetSingleChannelPerRowImportConfig(ImportConfigBase):
 
         mode = proto.complex_types_import_mode
         return cls(
+            proto=proto,
             asset_name=proto.asset_name,
             run_name=proto.run_name or None,
             run_id=proto.run_id or None,
@@ -1014,6 +1020,7 @@ class TdmsImportConfig(ImportConfigBase):
             time_format = TimeFormat(proto.time_format)
 
         return cls(
+            proto=proto,
             asset_name=proto.asset_name,
             run_name=proto.run_name or None,
             run_id=proto.run_id or None,
@@ -1302,6 +1309,7 @@ class UlogImportConfig(ImportConfigBase):
             for d in proto.data
         ]
         return cls(
+            proto=proto,
             asset_name=proto.asset_name,
             run_name=proto.run_name or None,
             run_id=proto.run_id or None,
@@ -1537,6 +1545,7 @@ class McapImportConfig(ImportConfigBase):
             for d in proto.data
         ]
         return cls(
+            proto=proto,
             asset_name=proto.asset_name,
             run_name=proto.run_name or None,
             run_id=proto.run_id or None,
@@ -1616,6 +1625,7 @@ class Ch10ImportConfig(ImportConfigBase):
             else Ch10ParseErrorPolicy.FAIL_ON_ERROR
         )
         return cls(
+            proto=proto,
             asset_name=proto.asset_name,
             run_name=proto.run_name or None,
             scale_values=proto.scale_values,

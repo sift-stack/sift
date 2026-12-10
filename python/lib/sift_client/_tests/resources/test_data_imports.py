@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 from google.protobuf.timestamp_pb2 import Timestamp
 from sift.common.type.v1.channel_config_pb2 import ChannelConfig as ChannelConfigProto
+from sift.data_imports.v2 import data_imports_pb2
 from sift.data_imports.v2.data_imports_pb2 import (
     DATA_IMPORT_STATUS_FAILED,
     DATA_IMPORT_STATUS_SUCCEEDED,
@@ -664,7 +665,8 @@ class TestCh10Config:
             scale_values=True,
             parse_error_policy=Ch10ParseErrorPolicy.IGNORE_ERROR,
         )
-        assert Ch10ImportConfig._from_proto(config._to_proto()) == config
+        restored = Ch10ImportConfig._from_proto(config._to_proto())
+        assert restored.model_dump() == config.model_dump()
 
     def test_from_proto_unspecified_policy_is_fail_on_error(self):
         from sift.data_imports.v2.data_imports_pb2 import Ch10Config as Ch10ConfigProto
@@ -675,6 +677,25 @@ class TestCh10Config:
     def test_run_id_rejected(self):
         with pytest.raises(ValueError, match="existing run"):
             Ch10ImportConfig(asset_name="a", run_id="run_123")._to_proto()
+
+
+@pytest.mark.parametrize(
+    ("config_cls", "proto_cls"),
+    [
+        (CsvImportConfig, CsvConfig),
+        (ParquetFlatDatasetImportConfig, ParquetConfig),
+        (ParquetSingleChannelPerRowImportConfig, ParquetConfig),
+        (TdmsImportConfig, data_imports_pb2.TDMSConfig),
+        (UlogImportConfig, data_imports_pb2.UlogConfig),
+        (McapImportConfig, data_imports_pb2.McapConfig),
+        (Ch10ImportConfig, data_imports_pb2.Ch10Config),
+    ],
+)
+def test_from_proto_keeps_proto(config_cls, proto_cls):
+    proto = proto_cls(asset_name="a")
+    config = config_cls._from_proto(proto)
+    assert config.proto is proto
+    assert "proto" not in config.model_dump()
 
 
 class TestImportFromPathClearsDetectedChannels:
