@@ -35,6 +35,7 @@ Import time-series files. See [Importing Data](../data/importing.md).
 | `import hdf5`                  | Import an HDF5 file.         |
 | `import ulog`                  | Import a PX4 ULog file.      |
 | `import mcap`                  | Import an MCAP file.         |
+| `import ch10`                  | Import a Chapter 10 file.    |
 | `import backups`              | Replay `sift_stream` backups.|
 | `import backups ls`           | List backup files.           |
 

@@ -18,6 +18,7 @@
   - [HDF5](./data/import-hdf5.md)
   - [ULog](./data/import-ulog.md)
   - [MCAP](./data/import-mcap.md)
+  - [Chapter 10](./data/import-ch10.md)
   - [Backups](./data/import-backups.md)
 - [Exporting Data](./data/exporting.md)
 

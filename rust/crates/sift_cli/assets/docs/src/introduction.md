@@ -6,8 +6,8 @@ telemetry data.
 
 Use it to:
 
-- **Import** data into Sift from CSV, Parquet, TDMS, HDF5, ULog, and MCAP
-  files, as well as from `sift_stream` backups.
+- **Import** data into Sift from CSV, Parquet, TDMS, HDF5, ULog, MCAP, and
+  Chapter 10 files, as well as from `sift_stream` backups.
 - **Export** asset and run data back out to CSV, Parquet, or SUN.
 - **Verify connectivity and credentials** against your Sift environment.
 
