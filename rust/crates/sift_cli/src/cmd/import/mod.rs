@@ -14,6 +14,7 @@ use crate::util::{
 };
 
 pub mod backup;
+pub mod ch10;
 pub mod csv;
 pub mod hdf5;
 pub mod mcap;

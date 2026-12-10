@@ -1,10 +1,12 @@
 use clap::{Parser, Subcommand, ValueEnum, crate_version};
 use clap_complete::Shell;
 use parquet::{ChannelMode, ComplexTypesMode};
+pub mod ch10;
 pub mod hdf5;
 pub mod mcap;
 pub mod tdms;
 pub mod ulog;
+use ch10::Ch10ParseErrorPolicy;
 use hdf5::Hdf5Schema;
 use mcap::{McapComplexTypesMode, McapParseErrorPolicy};
 use std::{net::SocketAddr, path::PathBuf};
@@ -348,6 +350,17 @@ pub enum ImportCmd {
         after_help = "Example:\n  sift-cli import mcap recording.mcap --asset rover"
     )]
     Mcap(ImportMcapArgs),
+
+    /// IRIG 106 Chapter 10 file
+    ///
+    /// Uploads the file as is; Sift decodes it during import.
+    #[command(
+        arg_required_else_help = true,
+        override_usage = "sift-cli import ch10 <PATH> --asset <ASSET> [OPTIONS]",
+        after_help = "Example:\n  sift-cli import ch10 flight.ch10 --asset aircraft",
+        mut_arg("run_id", |a| a.hide(true))
+    )]
+    Ch10(ImportCh10Args),
 
     /// Backup files from sift_stream
     ///
@@ -996,6 +1009,20 @@ pub struct ImportMcapArgs {
     /// arrays. JSON strings are imported as a `<channel>.json` channel.
     #[arg(long, default_value = "both", help_heading = "Advanced")]
     pub complex_types_import_mode: McapComplexTypesMode,
+}
+
+#[derive(clap::Args)]
+pub struct ImportCh10Args {
+    #[command(flatten)]
+    pub common: CommonImportArgs,
+
+    /// Convert raw values to engineering units with the file's TMATS data conversions
+    #[arg(long, help_heading = "Advanced")]
+    pub scale_values: bool,
+
+    /// Handling for analog channels that cannot be decoded
+    #[arg(long, default_value = "fail-on-error", help_heading = "Advanced")]
+    pub parse_error_policy: Ch10ParseErrorPolicy,
 }
 
 impl DocArgs {

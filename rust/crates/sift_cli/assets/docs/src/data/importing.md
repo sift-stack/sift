@@ -14,6 +14,7 @@ named window of activity, such as a single test).
 | HDF5    | `import hdf5`                    | [HDF5](./import-hdf5.md)         |
 | ULog    | `import ulog`                    | [ULog](./import-ulog.md)         |
 | MCAP    | `import mcap`                    | [MCAP](./import-mcap.md)         |
+| Chapter 10 | `import ch10`                 | [Chapter 10](./import-ch10.md)   |
 | Backups | `import backups`                | [Backups](./import-backups.md)   |
 
 If your data is in a format not listed here, convert it to CSV or Parquet first
