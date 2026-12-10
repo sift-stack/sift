@@ -156,6 +156,7 @@ EXTENSION_TO_DATA_TYPE_KEY: dict[str, DataTypeKey] = {
     ".ulg": DataTypeKey.ULOG,
     ".mcap": DataTypeKey.MCAP,
     ".ch10": DataTypeKey.CH10,
+    ".c10": DataTypeKey.CH10,
 }
 
 
@@ -1564,7 +1565,7 @@ class Ch10ParseErrorPolicy(SiftEnum):
 
 
 class Ch10ImportConfig(ImportConfigBase):
-    """Configuration for importing an IRIG 106 Chapter 10 (``.ch10``) file.
+    """Configuration for importing an IRIG 106 Chapter 10 (``.ch10`` or ``.c10``) file.
 
     The server decodes the file and finds its channels during the import, so
     there is nothing to detect. A Chapter 10 import can't append to an

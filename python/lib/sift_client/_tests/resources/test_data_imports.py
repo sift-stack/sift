@@ -887,6 +887,7 @@ class TestResolveDataTypeKey:
 
     def test_ch10_extension_uses_map(self):
         assert resolve_data_type_key(".ch10", None) == DataTypeKey.CH10
+        assert resolve_data_type_key(".c10", None) == DataTypeKey.CH10
 
     def test_explicit_data_type_overrides_extension(self):
         result = resolve_data_type_key(".csv", DataTypeKey.TDMS)

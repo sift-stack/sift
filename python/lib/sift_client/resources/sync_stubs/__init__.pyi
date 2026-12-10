@@ -1782,8 +1782,8 @@ class DataImportAPI:
 
         When ``config`` is omitted the file format is auto-detected via
         ``detect_config`` (CSV, Parquet, HDF5, TDMS, ULog, and MCAP).
-        A Chapter 10 (``.ch10``) file has nothing to detect, so it uses a
-        default ``Ch10ImportConfig``.
+        A Chapter 10 (``.ch10`` or ``.c10``) file has nothing to detect, so it
+        uses a default ``Ch10ImportConfig``.
         When ``asset`` is provided it overrides the config value;
         otherwise the config's ``asset_name`` is used.
         If neither ``run`` nor ``run_name`` is provided (and none is
