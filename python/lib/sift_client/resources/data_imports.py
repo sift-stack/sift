@@ -294,28 +294,37 @@ class DataImportAPIAsync(ResourceBase):
                 raise FileNotFoundError(f"File not found: {path}")
         if len(paths) > 1 and asset is None:
             raise ValueError("'asset' is required to import more than one file.")
-        prepared: list[ImportConfig] = []
-        for path in paths:
-            # A known extension selects its format, so data_type can describe
-            # the Parquet or HDF5 files in a mixed list. One file keeps the
-            # override the caller passed.
-            file_data_type = data_type
-            if len(paths) > 1 and path.suffix.lower() in EXTENSION_TO_DATA_TYPE_KEY:
-                file_data_type = None
-            prepared.append(
-                await self._config_for_upload(
-                    path,
-                    supplied[path],
-                    data_type=file_data_type,
-                    time_format=time_format,
-                    relative_start_time=relative_start_time,
-                )
+        # A known extension selects its format, so data_type can describe
+        # the Parquet or HDF5 files in a mixed list. One file keeps the
+        # override the caller passed.
+        data_types = {
+            path: None
+            if len(paths) > 1 and path.suffix.lower() in EXTENSION_TO_DATA_TYPE_KEY
+            else data_type
+            for path in paths
+        }
+        # Batch imports have no Chapter 10 config. Fail before detecting any file.
+        if len(paths) > 1 and any(
+            isinstance(supplied[path], Ch10ImportConfig)
+            or (
+                supplied[path] is None
+                and resolve_data_type_key(path.suffix.lower(), data_types[path]) == DataTypeKey.CH10
             )
-        # Batch imports have no Chapter 10 config. Fail before zipping.
-        if len(paths) > 1 and any(isinstance(c, Ch10ImportConfig) for c in prepared):
+            for path in paths
+        ):
             raise ValueError(
                 "Chapter 10 files can't be imported in a list. Import each one on its own."
             )
+        prepared: list[ImportConfig] = [
+            await self._config_for_upload(
+                path,
+                supplied[path],
+                data_type=data_types[path],
+                time_format=time_format,
+                relative_start_time=relative_start_time,
+            )
+            for path in paths
+        ]
 
         asset_name, run_id, resolved_run_name = _import_target(
             paths, prepared, asset, run, run_name

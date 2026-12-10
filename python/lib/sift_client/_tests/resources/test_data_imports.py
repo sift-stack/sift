@@ -2408,15 +2408,32 @@ class TestImportFromPathCh10:
         grpc_client.get_stub.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_list_rejected_before_upload(self, tmp_path):
-        api, _, _, create_batch_from_upload = self._api(tmp_path, "a.ch10", "b.ch10")
+    async def test_list_rejected_before_detect(self, tmp_path):
+        api, detect, _, create_batch_from_upload = self._api(tmp_path, "run.csv", "flight.ch10")
 
         with pytest.raises(ValueError, match="in a list"):
             await api.import_from_path(
-                [tmp_path / "a.ch10", tmp_path / "b.ch10"], asset="my_asset", show_progress=False
+                [tmp_path / "run.csv", tmp_path / "flight.ch10"],
+                asset="my_asset",
+                show_progress=False,
             )
 
+        detect.assert_not_awaited()
         create_batch_from_upload.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_list_rejects_supplied_ch10_config(self, tmp_path):
+        api, detect, _, _ = self._api(tmp_path, "run.csv", "flight.bin")
+
+        with pytest.raises(ValueError, match="in a list"):
+            await api.import_from_path(
+                [tmp_path / "run.csv", tmp_path / "flight.bin"],
+                config={tmp_path / "flight.bin": Ch10ImportConfig(asset_name="")},
+                asset="my_asset",
+                show_progress=False,
+            )
+
+        detect.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_detect_config_raises(self, tmp_path):
