@@ -7,6 +7,10 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 
 ### What's New
 
+## [v0.9.3] - December 14, 2026
+
+### What's New
+
 - IRIG 106 Chapter 10 (`.ch10`) files can now be imported with
   `sift-cli import ch10`. The CLI uploads the file as is and Sift decodes it.
   `--scale-values` converts raw values to engineering units with the file's
