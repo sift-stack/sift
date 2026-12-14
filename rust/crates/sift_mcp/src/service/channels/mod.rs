@@ -12,6 +12,10 @@ use std::sync::Arc;
 #[cfg(test)]
 mod test;
 
+/// The server drops archived processed channels after paging, so a page can be empty while later
+/// pages hold matches. Empty pages are read up to this many in a row.
+const MAX_EMPTY_PAGES: usize = 10;
+
 #[derive(Clone)]
 pub struct ChannelService {
     channel_provider: Arc<dyn GrpcChannelProvider>,
@@ -38,6 +42,7 @@ impl ChannelService {
         let mut page_token = String::new();
         let mut results = Vec::new();
         let mut has_more = false;
+        let mut empty_pages = 0;
 
         let order_by = order_by.unwrap_or_default();
 
@@ -72,9 +77,7 @@ impl ChannelService {
                 channels,
                 next_page_token,
             } = resp;
-            if channels.is_empty() {
-                break;
-            }
+            let page_was_empty = channels.is_empty();
             results.extend(channels);
 
             if results.len() >= record_limit {
@@ -83,8 +86,17 @@ impl ChannelService {
                 has_more = results.len() > record_limit || !next_page_token.is_empty();
                 break;
             }
-            if next_page_token.is_empty() {
+            if next_page_token.is_empty() || next_page_token == page_token {
                 break;
+            }
+            if page_was_empty {
+                empty_pages += 1;
+                if empty_pages >= MAX_EMPTY_PAGES {
+                    has_more = true;
+                    break;
+                }
+            } else {
+                empty_pages = 0;
             }
             page_token = next_page_token;
         }

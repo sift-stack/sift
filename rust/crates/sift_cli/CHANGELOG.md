@@ -13,6 +13,15 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   TMATS data conversions, and `--parse-error-policy ignore-error` imports what
   decoded when an analog channel can't be decoded. A Chapter 10 import can't
   add data to an existing run, so `--run-id` is not supported.
+- New `list_file_attachments` and `download_file_attachment` tools let agents
+  find the files attached to runs, assets, annotations and their comments, test
+  reports, and test steps, and fetch each one through a short-lived download
+  URL. Agents used to send users to the run page to download these by hand.
+- New `archive_run` and `unarchive_run` tools archive and restore runs. Both
+  need `--allow-destructive`.
+- `list_channels` no longer stops at an empty page. The server can return one
+  after it hides channels archived on a run, and later pages can still hold
+  matches.
 
 ## [v0.9.2] - December 7, 2026
 

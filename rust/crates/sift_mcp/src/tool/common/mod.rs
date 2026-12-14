@@ -8,6 +8,7 @@ use std::{
 use anyhow::Context;
 pub(crate) mod bulk;
 pub(crate) mod bulk_create;
+pub(crate) mod expressions;
 
 use rmcp::ErrorData;
 use rmcp::model::{CallToolResult, ContentBlock};

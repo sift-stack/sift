@@ -25,6 +25,7 @@ pub(crate) static TOOL_FEATURE_FLAGS: &[(&str, &str)] = &[
     ("list_artifact_versions", "chat-agents-service"),
     ("download_artifact", "chat-agents-service"),
     ("create_artifact", "chat-agents-service"),
+    ("update_artifact", "chat-agents-service"),
     ("archive_artifact", "chat-agents-service"),
     ("unarchive_artifact", "chat-agents-service"),
 ];

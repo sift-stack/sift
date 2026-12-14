@@ -163,12 +163,12 @@ async fn list_channels_respects_limit() {
 }
 
 #[tokio::test]
-async fn list_channels_breaks_on_empty_page() {
+async fn list_channels_returns_no_channels_for_an_empty_last_page() {
     let mut channel_mock = MockChannelServiceImpl::new();
     channel_mock.expect_list_channels().times(1).returning(|_| {
         Ok(Response::new(ListChannelsResponse {
             channels: vec![],
-            next_page_token: "ignored".into(),
+            next_page_token: String::new(),
         }))
     });
 

@@ -1,11 +1,23 @@
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
 
 use crate::test_util::{
     grpc::memory_grpc_channel,
-    mock::{assets::v1::MockAssetServiceImpl, test_reports::v1::MockTestReportServiceImpl},
+    mock::{
+        artifacts::v1::MockArtifactServiceImpl, assets::v1::MockAssetServiceImpl,
+        test_reports::v1::MockTestReportServiceImpl,
+    },
 };
 use rmcp::{ServerHandler, ServiceExt, model::ProtocolVersion};
 use serde_json::Value;
+use sift_rs::artifacts::v1::{
+    UpdateArtifactResponse, artifact_service_server::ArtifactServiceServer,
+};
 use sift_rs::assets::v1::{ListAssetsResponse, asset_service_server::AssetServiceServer};
 use sift_rs::test_reports::v1::{
     ListTestReportsResponse, test_report_service_server::TestReportServiceServer,
@@ -1112,4 +1124,93 @@ async fn server_instructions_explain_agent_lifecycle() {
     assert!(instructions.contains("doctor"));
     assert!(instructions.contains("install"));
     assert!(instructions.contains("update"));
+}
+
+#[tokio::test]
+async fn local_update_artifact_requires_its_feature_flag_for_discovery_and_dispatch() {
+    for flag_value in [None, Some("off"), Some("on")] {
+        let writes = Arc::new(AtomicUsize::new(0));
+        let seen = writes.clone();
+        let mut mock = MockArtifactServiceImpl::new();
+        mock.expect_update_artifact().returning(move |request| {
+            seen.fetch_add(1, Ordering::SeqCst);
+            assert_eq!(request.get_ref().artifact_id, "art-1");
+            Ok(Response::new(UpdateArtifactResponse {
+                artifact: Some(crate::tool::core::artifacts::test::sample_artifact()),
+            }))
+        });
+        let (client, grpc_server) = tokio::io::duplex(8192);
+        let channel = memory_grpc_channel(client).await;
+        let task = tokio::spawn(async move {
+            Server::builder()
+                .add_service(ArtifactServiceServer::new(mock))
+                .serve_with_incoming(tokio_stream::once(Ok::<_, std::io::Error>(grpc_server)))
+                .await
+                .unwrap();
+        });
+        let flags = match flag_value {
+            Some(value) => serde_json::from_value(serde_json::json!({
+                "variants":{"chat-agents-service":{"value":value}}
+            }))
+            .unwrap(),
+            None => FeatureFlags::default(),
+        };
+        // A valid destructive configuration ensures any refusal is due to the feature flag.
+        let server = SiftMcpLocalServer::new_with_client_events(
+            channel,
+            "https://app.test.local".into(),
+            false,
+            true,
+            CLI_VERSION.into(),
+            None,
+            ClientEventReporter::default(),
+            flags,
+            None,
+            Vec::new(),
+        )
+        .unwrap();
+        let enabled = flag_value == Some("on");
+        let catalog = server
+            .list_tools(None, crate::test_util::request_context())
+            .await
+            .unwrap();
+        assert_eq!(
+            catalog
+                .tools
+                .iter()
+                .any(|tool| tool.name == "update_artifact"),
+            enabled
+        );
+        assert_eq!(server.get_tool("update_artifact").is_some(), enabled);
+        let mut request = rmcp::model::CallToolRequestParams::new("update_artifact");
+        request.arguments = Some(
+            serde_json::json!({
+                "items":[{"artifact_id":"art-1","title":"updated"}]
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        );
+        let response = server
+            .call_tool(request, crate::test_util::request_context())
+            .await;
+        if enabled {
+            let rmcp::model::CallToolResponse::Complete(result) = response.unwrap() else {
+                panic!("expected a completed artifact update");
+            };
+            let artifact = crate::tool::common::test_support::first_result(result);
+            assert_eq!(artifact["artifact"]["artifactId"], "art-1");
+            assert_eq!(writes.load(Ordering::SeqCst), 1);
+        } else {
+            assert!(
+                response
+                    .unwrap_err()
+                    .message
+                    .to_ascii_lowercase()
+                    .contains("not found")
+            );
+            assert_eq!(writes.load(Ordering::SeqCst), 0);
+        }
+        task.abort();
+    }
 }

@@ -12,10 +12,7 @@ use rmcp::{RoleServer, service::RequestContext};
 use serde::Deserialize;
 use serde_json::Value;
 
-use sift_rs::{
-    assets::v1::Asset, calculated_channels::v2::CalculatedChannelAbstractChannelReference,
-    metadata::v1::MetadataValue, runs::v2::Run,
-};
+use sift_rs::{assets::v1::Asset, metadata::v1::MetadataValue, runs::v2::Run};
 
 use crate::{
     error::{self, from_anyhow},
@@ -26,7 +23,11 @@ use crate::{
         data::{ChannelInput, DataService, NoChannelData, TimeRange},
         ingest::RunForm,
     },
-    tool::common::{MetadataEntry, PendingOutput, url_clause},
+    tool::common::{
+        MetadataEntry, PendingOutput,
+        expressions::{ExpressionEntry, ExpressionError},
+        url_clause,
+    },
 };
 
 #[cfg(test)]
@@ -47,15 +48,6 @@ pub struct GetDataParams {
     channel_ids: Option<Vec<String>>,
     expressions_json: Option<String>,
     output: PathBuf,
-}
-
-/// One entry of `expressions_json`: an unsaved calculated channel to evaluate.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ExpressionEntry {
-    name: String,
-    expression: String,
-    channel_references: Vec<CalculatedChannelAbstractChannelReference>,
 }
 
 /// The most entries one `expressions_json` may hold. They resolve in a single
@@ -1143,18 +1135,9 @@ fn parse_expressions_json(json: &str) -> Result<Vec<DraftExpression>, ErrorData>
             ))
         })?;
 
-        if entry.name.trim().is_empty() {
-            return Err(invalid("`name` must not be blank".to_string()));
-        }
         if entry.name.contains(RESERVED_NAME_CHARS) {
             return Err(invalid(format!(
                 "`name` '{}' must not contain any of , \" {{ }}",
-                entry.name
-            )));
-        }
-        if !names.insert(entry.name.clone()) {
-            return Err(invalid(format!(
-                "`name` '{}' is used by an earlier expression; give each expression a unique name",
                 entry.name
             )));
         }
@@ -1163,19 +1146,15 @@ fn parse_expressions_json(json: &str) -> Result<Vec<DraftExpression>, ErrorData>
                 "`channel_references` must map at least one `$N` to a channel".to_string(),
             ));
         }
-        // The API rejects a reference that names neither a channel nor a
-        // calculated channel as an error for the whole batch, so catch it here
-        // where the entry's index is known.
-        if entry.channel_references.iter().any(|reference| {
-            reference.channel_identifier.trim().is_empty()
-                && reference.calculated_channel_reference.is_none()
-        }) {
-            return Err(invalid(
-                "every channel reference needs a `channel_identifier` or a \
-                 `calculated_channel_version_id`"
-                    .to_string(),
-            ));
-        }
+        entry.validate(&mut names).map_err(|error| {
+            invalid(match error {
+                ExpressionError::Invalid(message) => message,
+                ExpressionError::MissingReferenceTarget => {
+                    "every channel reference needs a `channel_identifier` or a `calculated_channel_version_id`"
+                        .to_string()
+                }
+            })
+        })?;
 
         drafts.push(DraftExpression {
             name: entry.name,

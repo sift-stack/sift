@@ -326,3 +326,71 @@ async fn update_run_propagates_grpc_error() {
 
     assert!(err.to_string().contains("failed to update run"));
 }
+
+#[tokio::test]
+async fn set_run_archived_masks_is_archived_only() {
+    for is_archived in [true, false] {
+        let mut mock = MockRunServiceImpl::new();
+        mock.expect_update_run()
+            .withf(move |req| {
+                let req = req.get_ref();
+                let run = req.run.as_ref().unwrap();
+                let paths = &req.update_mask.as_ref().unwrap().paths;
+                run.run_id == "r1"
+                    && run.is_archived == is_archived
+                    && run.name.is_empty()
+                    && paths == &vec!["is_archived".to_string()]
+            })
+            .returning(move |_| {
+                Ok(Response::new(UpdateRunResponse {
+                    run: Some(Run {
+                        run_id: "r1".into(),
+                        is_archived,
+                        ..Default::default()
+                    }),
+                }))
+            });
+
+        let (service, handle) = service_with_mock(mock).await;
+        let run = service
+            .set_run_archived(
+                &crate::test_util::request_context(),
+                "r1".into(),
+                is_archived,
+            )
+            .await
+            .expect("set_run_archived failed");
+        assert_eq!(run.is_archived, is_archived);
+        handle.abort();
+    }
+}
+
+#[tokio::test]
+async fn set_run_archived_propagates_grpc_error() {
+    let mut mock = MockRunServiceImpl::new();
+    mock.expect_update_run()
+        .returning(|_| Err(Status::not_found("no such run")));
+
+    let (service, _h) = service_with_mock(mock).await;
+    let err = service
+        .set_run_archived(&crate::test_util::request_context(), "missing".into(), true)
+        .await
+        .expect_err("expected error");
+
+    assert!(err.to_string().contains("failed to archive run"));
+}
+
+#[tokio::test]
+async fn set_run_archived_errors_when_response_missing_run() {
+    let mut mock = MockRunServiceImpl::new();
+    mock.expect_update_run()
+        .returning(|_| Ok(Response::new(UpdateRunResponse { run: None })));
+
+    let (service, _h) = service_with_mock(mock).await;
+    let err = service
+        .set_run_archived(&crate::test_util::request_context(), "r1".into(), false)
+        .await
+        .expect_err("expected error");
+
+    assert!(err.to_string().contains("missing run"));
+}

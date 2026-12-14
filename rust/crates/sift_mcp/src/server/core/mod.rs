@@ -15,7 +15,8 @@ use crate::{
     service::{
         annotations::AnnotationService, artifacts::ArtifactService, assets::AssetService,
         calculated_channels::CalculatedChannelService, channels::ChannelService, docs::DocsService,
-        ping::PingService, report_templates::ReportTemplateService, reports::ReportService,
+        ping::PingService, remote_files::RemoteFileService,
+        report_templates::ReportTemplateService, reports::ReportService,
         rule_evaluation::RuleEvaluationService, rules::RuleService, runs::RunService,
         test_reports::TestReportService, url::UrlService,
         user_defined_functions::UserDefinedFunctionService, users::UserService,
@@ -41,6 +42,7 @@ pub struct SiftMcpCore {
     pub channel_service: ChannelService,
     pub docs_service: DocsService,
     pub ping_service: PingService,
+    pub remote_file_service: RemoteFileService,
     pub report_service: ReportService,
     pub report_template_service: ReportTemplateService,
     pub rule_service: RuleService,
@@ -78,6 +80,7 @@ impl SiftMcpCore {
         tool_router.merge(Self::rule_evaluation_router());
         tool_router.merge(Self::annotations_router());
         tool_router.merge(Self::artifacts_router());
+        tool_router.merge(Self::file_attachments_router());
         tool_router.merge(Self::test_reports_router());
         tool_router.merge(Self::docs_router());
         tool_router.merge(Self::user_defined_functions_router());
@@ -101,6 +104,10 @@ impl SiftMcpCore {
             channel_service: ChannelService::new(Arc::clone(&channel_provider), policy.clone()),
             docs_service: DocsService::new(Arc::clone(&channel_provider), policy.clone()),
             ping_service: PingService::new(Arc::clone(&channel_provider), policy.clone()),
+            remote_file_service: RemoteFileService::new(
+                Arc::clone(&channel_provider),
+                policy.clone(),
+            ),
             report_service: ReportService::new(Arc::clone(&channel_provider), policy.clone()),
             report_template_service: ReportTemplateService::new(
                 Arc::clone(&channel_provider),

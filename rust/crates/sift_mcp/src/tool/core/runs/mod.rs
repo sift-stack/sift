@@ -35,6 +35,11 @@ pub struct UpdateRunItem {
     metadata: Option<Vec<MetadataEntry>>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ArchiveRunItem {
+    run_id: String,
+}
+
 fn validate_update_run(item: &UpdateRunItem) -> Result<(), ErrorData> {
     require_non_empty("run_id", &item.run_id)?;
     if !(item.name.is_some()
@@ -169,6 +174,7 @@ impl SiftMcpCore {
               - `tags`: optional; REPLACES the full tag list. Pass `[]` to clear all tags.
               - `metadata`: optional; REPLACES the full metadata list. Each entry is
                 `{ \"name\": \"<key>\", \"value\": <scalar> }`. Pass `[]` to clear.
+              - Archive state is not settable here. Use `archive_run` / `unarchive_run`.
 
               At least one updatable field besides `run_id` must be set; otherwise the tool returns `INVALID_PARAMS`.
 
@@ -252,6 +258,164 @@ impl SiftMcpCore {
 
         let run_url = self.url_service.build_run_url(&run.run_id).ok();
         Ok(CallToolResult::structured(serde_json::json!({
+            "run": run,
+            "run_url": run_url,
+        })))
+    }
+
+    #[tool(
+        name = "archive_run",
+        description = "
+            Archive one or more runs so they drop out of the default run list. This is a WRITE.
+            Reversible with `unarchive_run`. Wraps `runs/v2 UpdateRun` with only `is_archived` set.
+
+            Output:
+              - `{ requested_count, selected_count, not_selected, archived_count, successes, failures,
+                not_attempted, next_step }`. `successes` holds `{ index, result }`; `failures` holds
+                `{ index, error, outcome_unknown }`. Any failure sets `isError`. Each result is
+                `{ \"archived\": true, \"run\": Run, \"run_url\": string|null }`. `run_url` is the run's
+                Sift web link (`<host>/run/<run_id>`), or null when the host can't be derived. If the
+                server returns the run still unarchived, that item is a failure with `outcome_unknown: true`.
+
+            Parameters:
+              - `items`: each item takes `run_id`, the id to archive.
+
+            Errors:
+              - `INVALID_PARAMS` before any write for an empty or oversized `items`, duplicate ids, unknown
+                fields, or an empty `run_id`; errors name the item index. Item-local errors fail only that
+                item. Backend-wide errors stop the tail; earlier writes stay committed.
+              - `RESOURCE_NOT_FOUND` if no run matches `run_id`.
+              - `INVALID_REQUEST` without `--allow-destructive`.
+
+            Guidance:
+              - Archiving hides the run from the default `list_runs` filter. It does not delete the run
+                or its data. An already archived run counts as a success.
+              - A run that is still ingesting (assets are automatically associated and it has no stop
+                time) is also stopped. `unarchive_run` restores the archive flag and does not clear
+                that stop time or resume ingestion.
+              - Confirm the target runs with the user before calling. Find them with `list_runs`.
+              - Items run sequentially; the call is not atomic. Never replay the whole call after a
+                partial failure. Check `outcome_unknown` items before retrying, and never retry
+                `not_selected` items.
+        ",
+        annotations(
+            title = "runs/archive_run",
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+        )
+    )]
+    pub async fn archive_run(
+        &self,
+        context: RequestContext<RoleServer>,
+        params: Parameters<BulkItems<ArchiveRunItem>>,
+    ) -> error::McpResult {
+        self.require_destructive()?;
+        self.set_runs_archived(&context, params, Op::Archive).await
+    }
+
+    #[tool(
+        name = "unarchive_run",
+        description = "
+            Restore one or more previously archived runs so they appear in the default run list again.
+            This is a WRITE. Wraps `runs/v2 UpdateRun` with only `is_archived` cleared.
+
+            Output:
+              - `{ requested_count, selected_count, not_selected, unarchived_count, successes, failures,
+                not_attempted, next_step }`. `successes` holds `{ index, result }`; `failures` holds
+                `{ index, error, outcome_unknown }`. Any failure sets `isError`. Each result is
+                `{ \"unarchived\": true, \"run\": Run, \"run_url\": string|null }`. If the server returns
+                the run still archived, that item is a failure with `outcome_unknown: true`.
+
+            Parameters:
+              - `items`: each item takes `run_id`, the id to restore.
+
+            Errors:
+              - `INVALID_PARAMS` before any write for an empty or oversized `items`, duplicate ids, unknown
+                fields, or an empty `run_id`; errors name the item index. Item-local errors fail only that
+                item. Backend-wide errors stop the tail; earlier writes stay committed.
+              - `RESOURCE_NOT_FOUND` if no run matches `run_id`.
+              - `INVALID_REQUEST` without `--allow-destructive`.
+
+            Guidance:
+              - A run that is already unarchived counts as a success. Restoring does not clear a stop
+                time that archiving set, and it does not resume ingestion.
+              - Find archived runs with `list_runs` filtered by `is_archived == true`. The default
+                filter hides them.
+              - Confirm the target runs with the user before calling. Items run sequentially; this is
+                not atomic. Never replay the whole call after a partial failure; retry only failed,
+                not `not_selected`, items.
+        ",
+        annotations(
+            title = "runs/unarchive_run",
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+        )
+    )]
+    pub async fn unarchive_run(
+        &self,
+        context: RequestContext<RoleServer>,
+        params: Parameters<BulkItems<ArchiveRunItem>>,
+    ) -> error::McpResult {
+        self.require_destructive()?;
+        self.set_runs_archived(&context, params, Op::Unarchive)
+            .await
+    }
+}
+
+impl SiftMcpCore {
+    async fn set_runs_archived(
+        &self,
+        context: &RequestContext<RoleServer>,
+        params: Parameters<BulkItems<ArchiveRunItem>>,
+        op: Op,
+    ) -> error::McpResult {
+        self.bulk_write(
+            op,
+            params.0,
+            "run",
+            |item: ArchiveRunItem| {
+                require_non_empty("run_id", &item.run_id)?;
+                Ok(item.run_id)
+            },
+            |id| Some(id.clone()),
+            |id| self.set_run_archived(context, id, op),
+        )
+        .await
+    }
+
+    async fn set_run_archived(
+        &self,
+        context: &RequestContext<RoleServer>,
+        run_id: String,
+        op: Op,
+    ) -> error::McpResult {
+        let archive = op == Op::Archive;
+        let run = self
+            .run_service
+            .set_run_archived(context, run_id, archive)
+            .await
+            .map_err(from_anyhow)?;
+
+        if run.is_archived != archive {
+            return Err(ErrorData::internal_error(
+                format!(
+                    "The server returned run `{}` with `is_archived: {}` after the request, so it \
+                     may not be {}. Check it with `list_runs` using `include_archived == true` \
+                     before retrying or reporting it. Do not also add `is_archived == false`; \
+                     that hides an archived run.",
+                    run.run_id,
+                    run.is_archived,
+                    op.state_key(),
+                ),
+                Some(serde_json::json!({"reason": "Conflict"})),
+            ));
+        }
+
+        let run_url = self.url_service.build_run_url(&run.run_id).ok();
+        Ok(CallToolResult::structured(serde_json::json!({
+            op.state_key(): true,
             "run": run,
             "run_url": run_url,
         })))

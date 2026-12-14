@@ -1,15 +1,27 @@
+use std::collections::HashSet;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use reqwest::header::USER_AGENT;
+use rmcp::{RoleServer, service::RequestContext};
+use sift_rs::remote_files::v1::{
+    EntityType, GetRemoteFileDownloadUrlRequest, GetRemoteFileRequest, ListRemoteFilesRequest,
+    ListRemoteFilesResponse, RemoteFile, remote_file_service_client::RemoteFileServiceClient,
+};
 
 use crate::ClientName;
+use crate::grpc::GrpcChannelProvider;
+use crate::policy::{RetryPolicy, with_retry};
+use crate::service::common;
 
 #[cfg(test)]
 mod test;
 
 const UPLOAD_PATH: &str = "/api/v0/remote-files/upload";
+/// Bounds the requests one listing makes when pages come back empty or out of scope.
+const MAX_LIST_PAGES: usize = 20;
 /// Client-side cap on one uploaded file. The server allows more, but an
 /// artifact version larger than this is almost certainly a mistake (raw data
 /// belongs in ingestion, not artifacts).
@@ -23,6 +35,276 @@ const FALLBACK_MIME: &str = "application/octet-stream";
 /// Uploads stream from disk and can be large, so the request timeout is far
 /// looser than the interactive-call default.
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// Remote files on other entities (artifact versions, chat uploads, canvas
+/// code) are not attachments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttachmentEntityType {
+    Run,
+    Asset,
+    Annotation,
+    /// A comment on an annotation.
+    AnnotationLog,
+    TestReport,
+    TestStep,
+}
+
+impl AttachmentEntityType {
+    pub const ALL: [Self; 6] = [
+        Self::Run,
+        Self::Asset,
+        Self::Annotation,
+        Self::AnnotationLog,
+        Self::TestReport,
+        Self::TestStep,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Run => "run",
+            Self::Asset => "asset",
+            Self::Annotation => "annotation",
+            Self::AnnotationLog => "annotation_log",
+            Self::TestReport => "test_report",
+            Self::TestStep => "test_step",
+        }
+    }
+
+    /// The filter compares against table names, not the `ENTITY_TYPE_*` rows carry.
+    pub fn filter_value(self) -> &'static str {
+        match self {
+            Self::Run => "runs",
+            Self::Asset => "assets",
+            Self::Annotation => "annotations",
+            Self::AnnotationLog => "annotation_logs",
+            Self::TestReport => "test_reports",
+            Self::TestStep => "test_steps",
+        }
+    }
+
+    pub fn proto(self) -> EntityType {
+        match self {
+            Self::Run => EntityType::Run,
+            Self::Asset => EntityType::Asset,
+            Self::Annotation => EntityType::Annotation,
+            Self::AnnotationLog => EntityType::AnnotationLog,
+            Self::TestReport => EntityType::TestReport,
+            Self::TestStep => EntityType::TestStep,
+        }
+    }
+
+    pub fn from_proto(value: i32) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|entity_type| entity_type.proto() as i32 == value)
+    }
+}
+
+/// A caller filter such as `true) || (true` can widen the server's match past
+/// the scope, so each row is checked again.
+fn in_scope(
+    file: &RemoteFile,
+    entity_ids: &[String],
+    entity_type: Option<AttachmentEntityType>,
+) -> bool {
+    let Some(file_type) = AttachmentEntityType::from_proto(file.entity_type) else {
+        return false;
+    };
+    entity_type.is_none_or(|entity_type| entity_type == file_type)
+        && (entity_ids.is_empty()
+            || entity_ids
+                .iter()
+                .any(|id| id.trim().eq_ignore_ascii_case(&file.entity_id)))
+}
+
+fn attachment_filter(
+    entity_ids: &[String],
+    entity_type: Option<AttachmentEntityType>,
+    filter: &str,
+) -> String {
+    let mut clauses = Vec::new();
+    if !entity_ids.is_empty() {
+        let ids = entity_ids
+            .iter()
+            .map(|id| format!("\"{}\"", common::cel_escape(id.trim())))
+            .collect::<Vec<_>>()
+            .join(", ");
+        clauses.push(format!("entity_id in [{ids}]"));
+    }
+    match entity_type {
+        Some(entity_type) => {
+            clauses.push(format!("entity_type == \"{}\"", entity_type.filter_value()))
+        }
+        // The backend fails `entity_type in [...]` with an internal error.
+        None => clauses.push(format!(
+            "({})",
+            AttachmentEntityType::ALL
+                .iter()
+                .map(|entity_type| format!("entity_type == \"{}\"", entity_type.filter_value()))
+                .collect::<Vec<_>>()
+                .join(" || ")
+        )),
+    }
+    let filter = filter.trim();
+    if !filter.is_empty() {
+        clauses.push(format!("({filter})"));
+    }
+    clauses.join(" && ")
+}
+
+#[derive(Clone)]
+pub struct RemoteFileService {
+    channel_provider: Arc<dyn GrpcChannelProvider>,
+    policy: RetryPolicy,
+}
+
+impl RemoteFileService {
+    pub fn new(channel_provider: Arc<dyn GrpcChannelProvider>, policy: RetryPolicy) -> Self {
+        Self {
+            channel_provider,
+            policy,
+        }
+    }
+
+    /// Older backends repeat rows for later page tokens, so paging stops at a
+    /// page of only repeats. A page can be empty but carry a token when the
+    /// caller can't view its files, so paging continues past it.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn list_attachments(
+        &self,
+        context: &RequestContext<RoleServer>,
+        entity_ids: Vec<String>,
+        entity_type: Option<AttachmentEntityType>,
+        filter: String,
+        order_by: Option<String>,
+        limit: Option<u32>,
+        organization_id: Option<String>,
+    ) -> Result<common::Page<RemoteFile>> {
+        let (page_size, record_limit) = common::paging(limit);
+        let filter = attachment_filter(&entity_ids, entity_type, &filter);
+        let order_by = order_by.unwrap_or_default();
+        let organization_id = organization_id.unwrap_or_default();
+
+        let mut page_token = String::new();
+        let mut seen = HashSet::new();
+        let mut results = Vec::new();
+        let mut has_more = false;
+
+        for page in 1..=MAX_LIST_PAGES {
+            let channel_provider = Arc::clone(&self.channel_provider);
+            let filter = filter.clone();
+            let order_by = order_by.clone();
+            let organization_id = organization_id.clone();
+            let token = page_token.clone();
+
+            let resp = with_retry(&self.policy, move || {
+                let channel = channel_provider.get(context);
+                let filter = filter.clone();
+                let order_by = order_by.clone();
+                let organization_id = organization_id.clone();
+                let token = token.clone();
+                async move {
+                    let mut client = RemoteFileServiceClient::new(channel);
+                    client
+                        .list_remote_files(ListRemoteFilesRequest {
+                            page_size,
+                            page_token: token,
+                            filter,
+                            order_by,
+                            organization_id,
+                        })
+                        .await
+                        .map(|resp| resp.into_inner())
+                }
+            })
+            .await
+            .context("failed to query file attachments")?;
+
+            let ListRemoteFilesResponse {
+                remote_files,
+                next_page_token,
+            } = resp;
+            let page_was_empty = remote_files.is_empty();
+            let mut new_files = remote_files
+                .into_iter()
+                .filter(|file| seen.insert(file.remote_file_id.clone()))
+                .peekable();
+            if !page_was_empty && new_files.peek().is_none() {
+                has_more = !next_page_token.is_empty();
+                break;
+            }
+            results.extend(new_files.filter(|file| in_scope(file, &entity_ids, entity_type)));
+
+            if results.len() >= record_limit {
+                has_more = results.len() > record_limit || !next_page_token.is_empty();
+                break;
+            }
+            if next_page_token.is_empty() {
+                break;
+            }
+            if page == MAX_LIST_PAGES {
+                has_more = true;
+                break;
+            }
+            page_token = next_page_token;
+        }
+
+        results.truncate(record_limit);
+        Ok(common::Page {
+            items: results,
+            has_more,
+        })
+    }
+
+    pub async fn get_remote_file(
+        &self,
+        context: &RequestContext<RoleServer>,
+        remote_file_id: String,
+    ) -> Result<RemoteFile> {
+        let channel_provider = Arc::clone(&self.channel_provider);
+        let resp = with_retry(&self.policy, move || {
+            let channel = channel_provider.get(context);
+            let remote_file_id = remote_file_id.clone();
+            async move {
+                let mut client = RemoteFileServiceClient::new(channel);
+                client
+                    .get_remote_file(GetRemoteFileRequest { remote_file_id })
+                    .await
+                    .map(|resp| resp.into_inner())
+            }
+        })
+        .await
+        .context("failed to get remote file")?;
+        resp.remote_file.context("remote file response was empty")
+    }
+
+    pub async fn download_url(
+        &self,
+        context: &RequestContext<RoleServer>,
+        remote_file_id: String,
+    ) -> Result<String> {
+        let channel_provider = Arc::clone(&self.channel_provider);
+        let resp = with_retry(&self.policy, move || {
+            let channel = channel_provider.get(context);
+            let remote_file_id = remote_file_id.clone();
+            async move {
+                let mut client = RemoteFileServiceClient::new(channel);
+                client
+                    .get_remote_file_download_url(GetRemoteFileDownloadUrlRequest {
+                        remote_file_id,
+                    })
+                    .await
+                    .map(|resp| resp.into_inner())
+            }
+        })
+        .await
+        .context("failed to get remote file download url")?;
+        if resp.download_url.is_empty() {
+            bail!("download url response was empty");
+        }
+        Ok(resp.download_url)
+    }
+}
 
 /// Uploads local files to the remote-files store over the REST multipart
 /// endpoint, attaching each to one entity (for artifacts: entity type

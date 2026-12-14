@@ -7,6 +7,7 @@ pub mod channels;
 pub mod data;
 pub mod declarative;
 pub mod docs;
+pub mod exports;
 pub mod ingest;
 pub mod ping;
 pub mod remote_files;

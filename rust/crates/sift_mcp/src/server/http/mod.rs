@@ -18,7 +18,7 @@ use tracing::Instrument;
 
 use crate::{
     FeatureFlagProvider, FeatureFlags, feature_flags::is_flagged, grpc::GrpcChannelProvider,
-    server::SiftMcpCore,
+    policy::RetryPolicy, server::SiftMcpCore, service::exports::ExportService,
 };
 
 #[cfg(test)]
@@ -36,6 +36,8 @@ pub struct SiftMcpHttpServer {
     /// The HTTP-only tools. Core tools are in `core.tool_router`.
     pub(crate) tool_router: ToolRouter<Self>,
     feature_flags: Arc<dyn FeatureFlagProvider>,
+    pub(crate) export_service: ExportService,
+    pub(crate) hosted_charts: Option<crate::service::declarative::hosted::HostedCharts>,
 }
 
 impl ServerHandler for SiftMcpHttpServer {
@@ -129,15 +131,30 @@ impl SiftMcpHttpServer {
     /// Builds a server whose services draw a gRPC channel from `channel_provider` on every RPC
     /// attempt. Create and destructive tools are always enabled. A tool behind a feature flag is
     /// listed and callable only when `feature_flags` enables the flag for the caller.
+    /// Supplying `rest_uri` also registers the file-free chart tools. Only configuration and
+    /// transport are shared; caller credentials are resolved independently for each call.
     pub fn new(
         channel_provider: impl GrpcChannelProvider,
         app_uri: String,
+        rest_uri: Option<String>,
         feature_flags: impl FeatureFlagProvider,
     ) -> Self {
+        let channel_provider: Arc<dyn GrpcChannelProvider> = Arc::new(channel_provider);
+        let mut tool_router = Self::http_router();
+        tool_router.merge(Self::http_artifacts_router());
+        let hosted_charts = rest_uri.map(crate::service::declarative::hosted::HostedCharts::new);
+        if hosted_charts.is_some() {
+            tool_router.merge(Self::http_explore_router());
+        }
         Self {
-            core: SiftMcpCore::new(Arc::new(channel_provider), app_uri, true, true),
-            tool_router: Self::http_router(),
+            export_service: ExportService::new(
+                Arc::clone(&channel_provider),
+                RetryPolicy::default(),
+            ),
+            core: SiftMcpCore::new(channel_provider, app_uri, true, true),
+            tool_router,
             feature_flags: Arc::new(feature_flags),
+            hosted_charts,
         }
     }
 
