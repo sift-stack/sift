@@ -19,6 +19,9 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   URL. Agents used to send users to the run page to download these by hand.
 - New `archive_run` and `unarchive_run` tools archive and restore runs. Both
   need `--allow-destructive`.
+- `list_channels` no longer stops at an empty page. The server can return one
+  after it hides channels archived on a run, and later pages can still hold
+  matches.
 
 ## [v0.9.2] - December 7, 2026
 

@@ -219,12 +219,105 @@ async fn list_channels_truncates_to_limit_across_pages() {
 }
 
 #[tokio::test]
-async fn list_channels_breaks_on_empty_page() {
+async fn list_channels_reads_past_an_empty_page_with_a_token() {
+    // The server drops archived channels after reading a page, so a page can be empty
+    // while later pages still hold matches.
+    let mut mock = MockChannelServiceImpl::new();
+    mock.expect_list_channels().times(3).returning(|req| {
+        let (channels, next) = match req.into_inner().page_token.as_str() {
+            "" => (vec![], "page-2".to_string()),
+            "page-2" => (vec![], "page-3".to_string()),
+            "page-3" => (
+                vec![Channel {
+                    channel_id: "c1".into(),
+                    ..Default::default()
+                }],
+                String::new(),
+            ),
+            other => return Err(Status::invalid_argument(format!("bad token: {other}"))),
+        };
+        Ok(Response::new(ListChannelsResponse {
+            channels,
+            next_page_token: next,
+        }))
+    });
+
+    let (service, _h) = service_with_mock(mock).await;
+
+    let page = service
+        .list_channels(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
+        .await
+        .expect("list_channels failed");
+
+    let ids: Vec<&str> = page.items.iter().map(|c| c.channel_id.as_str()).collect();
+    assert_eq!(ids, vec!["c1"]);
+    assert!(!page.has_more);
+}
+
+#[tokio::test]
+async fn list_channels_stops_after_ten_empty_pages_in_a_row() {
+    let mut mock = MockChannelServiceImpl::new();
+    mock.expect_list_channels().times(10).returning(|req| {
+        let token = req.into_inner().page_token;
+        Ok(Response::new(ListChannelsResponse {
+            channels: vec![],
+            next_page_token: format!("{token}+"),
+        }))
+    });
+
+    let (service, _h) = service_with_mock(mock).await;
+
+    let page = service
+        .list_channels(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
+        .await
+        .expect("list_channels failed");
+
+    assert!(page.items.is_empty());
+    assert!(page.has_more, "later pages may still hold matches");
+}
+
+#[tokio::test]
+async fn list_channels_stops_when_the_page_token_repeats() {
+    let mut mock = MockChannelServiceImpl::new();
+    mock.expect_list_channels().times(2).returning(|_| {
+        Ok(Response::new(ListChannelsResponse {
+            channels: vec![],
+            next_page_token: "page-2".into(),
+        }))
+    });
+
+    let (service, _h) = service_with_mock(mock).await;
+
+    let page = service
+        .list_channels(
+            &crate::test_util::request_context(),
+            String::new(),
+            None,
+            None,
+        )
+        .await
+        .expect("list_channels failed");
+
+    assert!(page.items.is_empty());
+}
+
+#[tokio::test]
+async fn list_channels_stops_on_an_empty_last_page() {
     let mut mock = MockChannelServiceImpl::new();
     mock.expect_list_channels().times(1).returning(|_| {
         Ok(Response::new(ListChannelsResponse {
             channels: vec![],
-            next_page_token: "ignored".into(),
+            next_page_token: String::new(),
         }))
     });
 
