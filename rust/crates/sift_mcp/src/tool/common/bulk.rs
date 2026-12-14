@@ -225,6 +225,17 @@ fn reason(error: &ErrorData) -> Option<&str> {
     error.data.as_ref()?.get("reason")?.as_str()
 }
 
+/// Whether a single-RPC write may have committed despite this error.
+pub(crate) fn write_outcome_unknown(error: &ErrorData) -> bool {
+    error.code != ErrorCode::INVALID_PARAMS
+        && error.code != ErrorCode::RESOURCE_NOT_FOUND
+        && error.code != ErrorCode::METHOD_NOT_FOUND
+        && !matches!(
+            reason(error),
+            Some("AlreadyExists" | "PermissionDenied" | "Unauthenticated" | "FailedPrecondition")
+        )
+}
+
 pub(crate) fn should_stop(op: Op, error: &ErrorData) -> bool {
     if error.code == ErrorCode::INVALID_PARAMS || error.code == ErrorCode::RESOURCE_NOT_FOUND {
         return false;
@@ -336,18 +347,7 @@ pub fn report(
     let failures = failures
         .into_iter()
         .map(|(index, error)| {
-            let outcome_unknown = partial_writes
-                || (error.code != ErrorCode::INVALID_PARAMS
-                    && error.code != ErrorCode::RESOURCE_NOT_FOUND
-                    && !matches!(
-                        reason(&error),
-                        Some(
-                            "AlreadyExists"
-                                | "PermissionDenied"
-                                | "Unauthenticated"
-                                | "FailedPrecondition"
-                        )
-                    ));
+            let outcome_unknown = partial_writes || write_outcome_unknown(&error);
             json!({"index": index, "error": error, "outcome_unknown": outcome_unknown})
         })
         .collect::<Vec<_>>();
@@ -465,6 +465,41 @@ mod test {
                 tonic::Code::Unknown,
             ] {
                 assert!(should_stop(op, &signal(code)), "{op:?} {code:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn definite_rejections_are_unknown_only_for_multi_rpc_writes() {
+        for code in [
+            tonic::Code::NotFound,
+            tonic::Code::InvalidArgument,
+            tonic::Code::OutOfRange,
+            tonic::Code::AlreadyExists,
+            tonic::Code::PermissionDenied,
+            tonic::Code::Unauthenticated,
+            tonic::Code::FailedPrecondition,
+            tonic::Code::Unimplemented,
+        ] {
+            for partial_writes in [false, true] {
+                let result = report(
+                    Op::Update,
+                    1,
+                    &Selected {
+                        indices: vec![0],
+                        not_selected: vec![],
+                    },
+                    vec![],
+                    vec![(0, signal(code))],
+                    vec![],
+                    partial_writes,
+                )
+                .unwrap();
+                assert_eq!(
+                    result.structured_content.unwrap()["failures"][0]["outcome_unknown"],
+                    partial_writes,
+                    "{code:?}, multi-RPC={partial_writes}",
+                );
             }
         }
     }

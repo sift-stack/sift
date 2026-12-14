@@ -5,6 +5,7 @@ pub mod calculated_channels;
 pub mod channels;
 pub mod docs;
 pub mod explore;
+pub mod file_attachments;
 pub mod ping;
 pub mod report_templates;
 pub mod reports;

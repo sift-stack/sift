@@ -20,6 +20,13 @@ use crate::{
 };
 
 async fn server_with_mock(mock: MockRunServiceImpl) -> (SiftMcpCore, JoinHandle<()>) {
+    server_with_mock_and_flags(mock, true).await
+}
+
+async fn server_with_mock_and_flags(
+    mock: MockRunServiceImpl,
+    allow_destructive: bool,
+) -> (SiftMcpCore, JoinHandle<()>) {
     let (client, server) = tokio::io::duplex(1024);
     let channel = memory_grpc_channel(client).await;
 
@@ -36,7 +43,7 @@ async fn server_with_mock(mock: MockRunServiceImpl) -> (SiftMcpCore, JoinHandle<
             crate::SimpleGrpcChannelProvider::shared(channel),
             String::from("https://app.test.local"),
             true,
-            true,
+            allow_destructive,
         ),
         handle,
     )
@@ -313,4 +320,160 @@ async fn list_runs_projects_asset_ids_but_not_filter_only_asset_fields() {
         body["unmatched_fields"],
         serde_json::json!(["asset_id", "asset_name"])
     );
+}
+
+fn archive_params(
+    run_id: &str,
+) -> Parameters<crate::tool::common::bulk::BulkItems<super::ArchiveRunItem>> {
+    bulk_params(json!([{"run_id": run_id}]), None)
+}
+
+#[tokio::test]
+async fn archive_run_blocked_without_allow_destructive() {
+    let (server, _h) = server_with_mock_and_flags(MockRunServiceImpl::new(), false).await;
+
+    let err = server
+        .archive_run(crate::test_util::request_context(), archive_params("r1"))
+        .await
+        .expect_err("expected destructive gate to reject the call");
+
+    assert_eq!(err.code, ErrorCode::INVALID_REQUEST);
+    assert!(err.message.contains("--allow-destructive"));
+}
+
+#[tokio::test]
+async fn unarchive_run_blocked_without_allow_destructive() {
+    let (server, _h) = server_with_mock_and_flags(MockRunServiceImpl::new(), false).await;
+
+    let err = server
+        .unarchive_run(crate::test_util::request_context(), archive_params("r1"))
+        .await
+        .expect_err("expected destructive gate to reject the call");
+
+    assert_eq!(err.code, ErrorCode::INVALID_REQUEST);
+    assert!(err.message.contains("--allow-destructive"));
+}
+
+#[tokio::test]
+async fn archive_run_sets_only_is_archived_and_returns_the_link() {
+    let mut run_mock = MockRunServiceImpl::new();
+    run_mock
+        .expect_update_run()
+        .times(1)
+        .withf(|req| {
+            let req = req.get_ref();
+            let run = req.run.as_ref().expect("run present");
+            let mask = req.update_mask.as_ref().expect("mask present");
+            mask.paths == vec!["is_archived".to_string()] && run.run_id == "r1" && run.is_archived
+        })
+        .returning(|req| {
+            Ok(Response::new(UpdateRunResponse {
+                run: req.into_inner().run,
+            }))
+        });
+
+    let (server, _h) = server_with_mock(run_mock).await;
+    let result = first_result(
+        server
+            .archive_run(crate::test_util::request_context(), archive_params("r1"))
+            .await
+            .expect("archive_run failed"),
+    );
+
+    assert_eq!(result["archived"], true);
+    assert_eq!(result["run"]["runId"], "r1");
+    assert_eq!(result["run"]["isArchived"], true);
+    assert_eq!(result["run_url"], "https://app.test.local/run/r1");
+}
+
+#[tokio::test]
+async fn unarchive_run_clears_is_archived() {
+    let mut run_mock = MockRunServiceImpl::new();
+    run_mock
+        .expect_update_run()
+        .withf(|req| {
+            let run = req.get_ref().run.as_ref().expect("run present");
+            !run.is_archived
+        })
+        .returning(|req| {
+            Ok(Response::new(UpdateRunResponse {
+                run: req.into_inner().run,
+            }))
+        });
+
+    let (server, _h) = server_with_mock(run_mock).await;
+    let result = first_result(
+        server
+            .unarchive_run(crate::test_util::request_context(), archive_params("r1"))
+            .await
+            .expect("unarchive_run failed"),
+    );
+
+    assert_eq!(result["unarchived"], true);
+    // protojson omits a false `isArchived`.
+    assert!(result["run"].get("isArchived").is_none());
+}
+
+#[tokio::test]
+async fn archive_run_surfaces_a_returned_unarchived_state() {
+    let mut run_mock = MockRunServiceImpl::new();
+    run_mock.expect_update_run().returning(|req| {
+        let mut run = req.into_inner().run.expect("run present");
+        run.is_archived = false;
+        Ok(Response::new(UpdateRunResponse { run: Some(run) }))
+    });
+
+    let (server, _h) = server_with_mock(run_mock).await;
+    let resp = server
+        .archive_run(crate::test_util::request_context(), archive_params("r1"))
+        .await
+        .expect("archive_run failed");
+
+    assert_eq!(resp.is_error, Some(true));
+    let body = structured(resp);
+    assert_eq!(body["archived_count"], 0);
+    let failure = &body["failures"][0];
+    assert_eq!(failure["outcome_unknown"], true);
+    let message = failure["error"]["message"].as_str().expect("message");
+    assert!(message.contains("`is_archived: false`"), "{message}");
+    assert!(message.contains("may not be archived"), "{message}");
+    assert!(message.contains("include_archived == true"), "{message}");
+}
+
+#[tokio::test]
+async fn unarchive_run_surfaces_a_returned_archived_state() {
+    let mut run_mock = MockRunServiceImpl::new();
+    run_mock.expect_update_run().returning(|req| {
+        let mut run = req.into_inner().run.expect("run present");
+        run.is_archived = true;
+        Ok(Response::new(UpdateRunResponse { run: Some(run) }))
+    });
+
+    let (server, _h) = server_with_mock(run_mock).await;
+    let resp = server
+        .unarchive_run(crate::test_util::request_context(), archive_params("r1"))
+        .await
+        .expect("unarchive_run failed");
+
+    assert_eq!(resp.is_error, Some(true));
+    let body = structured(resp);
+    assert_eq!(body["unarchived_count"], 0);
+    let failure = &body["failures"][0];
+    assert_eq!(failure["outcome_unknown"], true);
+    let message = failure["error"]["message"].as_str().expect("message");
+    assert!(message.contains("`is_archived: true`"), "{message}");
+    assert!(message.contains("may not be unarchived"), "{message}");
+    assert!(message.contains("include_archived == true"), "{message}");
+}
+
+#[tokio::test]
+async fn archive_run_rejects_an_empty_id_before_writing() {
+    let (server, _h) = server_with_mock(MockRunServiceImpl::new()).await;
+
+    let err = server
+        .archive_run(crate::test_util::request_context(), archive_params(" "))
+        .await
+        .expect_err("expected error");
+
+    assert_eq!(err.code, ErrorCode::INVALID_PARAMS);
 }

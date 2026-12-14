@@ -104,8 +104,8 @@ impl RunService {
     /// Update a subset of an existing run's fields. Per
     /// `protos/sift/runs/v2/runs.proto::UpdateRunRequest` the updatable fields are
     /// `name`, `description`, `start_time`, `stop_time`, `is_pinned`, `client_key`,
-    /// `tags`, `is_archived`, and `metadata`. This service exposes all but
-    /// `is_archived` (archive flow is out of scope).
+    /// `tags`, `is_archived`, and `metadata`. Archive state goes through
+    /// [`Self::set_run_archived`] so a field update cannot archive by accident.
     ///
     /// Caveats from the proto: `start_time` may be overwritten by a later
     /// ingestion, and `client_key` can be set only once — a second attempt errors.
@@ -181,6 +181,47 @@ impl RunService {
         })
         .await
         .context("failed to update run")?;
+
+        resp.run
+            .ok_or_else(|| anyhow!("update_run response missing run"))
+    }
+
+    /// Archive or restore a run by setting only `is_archived`. The backend
+    /// records `archived_date` from that flag. A run that is still ingesting
+    /// (assets automatically associated, and no stop time) is also stopped.
+    /// Restoring clears `archived_date` and leaves the stop time as it is.
+    pub async fn set_run_archived(
+        &self,
+        context: &RequestContext<RoleServer>,
+        run_id: String,
+        is_archived: bool,
+    ) -> Result<Run> {
+        let run = Run {
+            run_id,
+            is_archived,
+            ..Default::default()
+        };
+        let paths = vec!["is_archived".to_string()];
+        let action = if is_archived { "archive" } else { "unarchive" };
+
+        let channel_provider = Arc::clone(&self.channel_provider);
+        let resp = with_retry(&self.policy, move || {
+            let channel = channel_provider.get(context);
+            let run = run.clone();
+            let paths = paths.clone();
+            async move {
+                let mut client = RunServiceClient::new(channel);
+                client
+                    .update_run(UpdateRunRequest {
+                        run: Some(run),
+                        update_mask: Some(FieldMask { paths }),
+                    })
+                    .await
+                    .map(|resp| resp.into_inner())
+            }
+        })
+        .await
+        .with_context(|| format!("failed to {action} run"))?;
 
         resp.run
             .ok_or_else(|| anyhow!("update_run response missing run"))

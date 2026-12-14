@@ -1,5 +1,5 @@
 use crate::grpc::GrpcChannelProvider;
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow};
 use rmcp::{RoleServer, service::RequestContext};
 use sift_rs::{
     artifacts::v1::{
@@ -10,9 +10,6 @@ use sift_rs::{
         artifact_service_client::ArtifactServiceClient,
     },
     metadata::v1::MetadataValue,
-    remote_files::v1::{
-        GetRemoteFileDownloadUrlRequest, remote_file_service_client::RemoteFileServiceClient,
-    },
 };
 use std::sync::Arc;
 
@@ -20,7 +17,7 @@ use std::path::Path;
 
 use crate::policy::{RetryPolicy, once, with_retry};
 use crate::service::common;
-use crate::service::remote_files::RemoteFileUploader;
+use crate::service::remote_files::{RemoteFileService, RemoteFileUploader};
 
 #[cfg(test)]
 mod test;
@@ -29,6 +26,7 @@ mod test;
 pub struct ArtifactService {
     channel_provider: Arc<dyn GrpcChannelProvider>,
     policy: RetryPolicy,
+    remote_files: RemoteFileService,
     // Absent only when the server runs without a REST endpoint (some tests);
     // creating an artifact with a file requires it.
     uploader: Option<RemoteFileUploader>,
@@ -76,6 +74,7 @@ pub(crate) enum UpdatePath {
 impl ArtifactService {
     pub fn new(channel_provider: Arc<dyn GrpcChannelProvider>, policy: RetryPolicy) -> Self {
         Self {
+            remote_files: RemoteFileService::new(Arc::clone(&channel_provider), policy.clone()),
             channel_provider,
             policy,
             uploader: None,
@@ -231,7 +230,12 @@ impl ArtifactService {
             .as_ref()
             .and_then(|version| version.remote_file_id.clone());
         let download_url = match remote_file_id {
-            Some(remote_file_id) => Some(self.download_url(context, remote_file_id).await?),
+            Some(remote_file_id) => Some(
+                self.remote_files
+                    .download_url(context, remote_file_id)
+                    .await
+                    .context("failed to get artifact download url")?,
+            ),
             None => None,
         };
         Ok(ArtifactView {
@@ -401,7 +405,11 @@ impl ArtifactService {
                 .as_ref()
                 .and_then(|version| version.remote_file_id.clone());
             let download_url = match remote_file_id {
-                Some(remote_file_id) => self.download_url(context, remote_file_id).await.ok(),
+                Some(remote_file_id) => self
+                    .remote_files
+                    .download_url(context, remote_file_id)
+                    .await
+                    .ok(),
                 None => None,
             };
             return Ok(ArtifactView {
@@ -446,7 +454,11 @@ impl ArtifactService {
             .as_ref()
             .and_then(|version| version.remote_file_id.clone());
         let download_url = match remote_file_id {
-            Some(remote_file_id) => self.download_url(context, remote_file_id).await.ok(),
+            Some(remote_file_id) => self
+                .remote_files
+                .download_url(context, remote_file_id)
+                .await
+                .ok(),
             None => None,
         };
         Ok(ArtifactView {
@@ -481,33 +493,6 @@ impl ArtifactService {
         .context("failed to get artifact")?
         .artifact
         .ok_or_else(|| anyhow!("get artifact response missing artifact"))
-    }
-
-    async fn download_url(
-        &self,
-        context: &RequestContext<RoleServer>,
-        remote_file_id: String,
-    ) -> Result<String> {
-        let channel_provider = Arc::clone(&self.channel_provider);
-        let resp = with_retry(&self.policy, move || {
-            let channel = channel_provider.get(context);
-            let remote_file_id = remote_file_id.clone();
-            async move {
-                let mut client = RemoteFileServiceClient::new(channel);
-                client
-                    .get_remote_file_download_url(GetRemoteFileDownloadUrlRequest {
-                        remote_file_id,
-                    })
-                    .await
-                    .map(|resp| resp.into_inner())
-            }
-        })
-        .await
-        .context("failed to get artifact download url")?;
-        if resp.download_url.is_empty() {
-            bail!("download url response was empty");
-        }
-        Ok(resp.download_url)
     }
 }
 

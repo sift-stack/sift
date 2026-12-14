@@ -2529,6 +2529,10 @@ fn parse_expressions_json_rejects_a_malformed_entry() {
             "{case}: {}",
             err.message
         );
+        if case == "reference to nothing" {
+            assert!(err.message.contains("channel_identifier"));
+            assert!(err.message.contains("calculated_channel_version_id"));
+        }
     }
 }
 

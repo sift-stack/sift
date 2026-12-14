@@ -33,6 +33,7 @@ async fn server(feature_flags: impl FeatureFlagProvider) -> SiftMcpHttpServer {
     SiftMcpHttpServer::new(
         SimpleGrpcChannelProvider::new(channel),
         "https://app.test.local".to_string(),
+        None,
         feature_flags,
     )
 }

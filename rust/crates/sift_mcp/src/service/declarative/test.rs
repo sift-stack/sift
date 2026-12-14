@@ -84,6 +84,38 @@ fn cache_root() -> tempdir::TempDir {
     tempdir::TempDir::new("sift-schema-cache").unwrap()
 }
 
+#[tokio::test]
+async fn hosted_constructor_uses_the_injected_client_without_a_filesystem_cache() {
+    let (uri, requests) = start_sequence_server(vec![ok(SCHEMA)]).await;
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert("x-shared-chart-client", "injected".parse().unwrap());
+    let http = reqwest::Client::builder()
+        .default_headers(headers)
+        .build()
+        .unwrap();
+    let service = DeclarativeService::with_client(
+        RestConfig {
+            client_name: crate::ClientName::SiftHostedMcp,
+            ..RestConfig::new(uri, "caller-key".into())
+        },
+        "1.2.3",
+        http,
+    );
+    assert!(service.cache_root.is_none());
+    assert_eq!(service.default_surface(), ChartSurface::Explore);
+    assert_eq!(
+        service.chart_schema_bytes().await.unwrap(),
+        SCHEMA.as_bytes()
+    );
+    let requests = tokio::time::timeout(Duration::from_secs(2), requests)
+        .await
+        .unwrap()
+        .unwrap();
+    let (headers, _) = request_text(&requests[0]);
+    assert_header(&headers, "x-shared-chart-client: injected");
+    assert_header(&headers, "authorization: Bearer caller-key");
+}
+
 fn request_text(request: &[u8]) -> (String, String) {
     let text = String::from_utf8(request.to_vec()).unwrap();
     let (headers, body) = text.split_once("\r\n\r\n").unwrap();
@@ -143,18 +175,51 @@ async fn schema_bytes_are_downloaded_fresh_with_auth_and_kept_exactly() {
 }
 
 #[tokio::test]
-async fn schema_bytes_reject_bad_responses_and_missing_rest_endpoint() {
+async fn schema_json_is_downloaded_fresh_with_auth_on_every_call() {
+    let (uri, requests) = start_sequence_server(vec![
+        ok(SCHEMA),
+        ok(r#"{"$id":"b","$defs":{"updated":{}}}"#),
+    ])
+    .await;
+    let root = cache_root();
+    let service = service(&uri, root.path());
+    let first = service.chart_schema_json().await.unwrap();
+    let second = service.chart_schema_json().await.unwrap();
+    assert_eq!(first["$id"], "a");
+    assert_eq!(second["$id"], "b");
+    assert_eq!(second["$defs"]["updated"], serde_json::json!({}));
+    assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    let requests = tokio::time::timeout(Duration::from_secs(2), requests)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(requests.len(), 2);
+    for request in requests {
+        let (headers, _) = request_text(&request);
+        assert!(headers.starts_with(&format!("GET {SCHEMA_PATH} HTTP/1.1")));
+        assert_header(&headers, "authorization: Bearer test-key");
+        assert_header(&headers, "user-agent: sift_mcp/1.2.3");
+    }
+}
+
+#[tokio::test]
+async fn schema_bytes_and_json_reject_bad_responses_and_missing_rest_endpoint() {
     for body in ["not json", "[]", "{}", r#"{"$defs":[]}"#] {
-        let (uri, _server) = start_sequence_server(vec![ok(body)]).await;
-        let root = cache_root();
-        let error = service(&uri, root.path())
-            .chart_schema_bytes()
-            .await
-            .unwrap_err();
-        assert!(
-            error.downcast_ref::<HttpError>().is_none(),
-            "{body}: {error:#}"
-        );
+        for as_json in [false, true] {
+            let (uri, _server) = start_sequence_server(vec![ok(body)]).await;
+            let root = cache_root();
+            let service = service(&uri, root.path());
+            let result = if as_json {
+                service.chart_schema_json().await.map(|_| ())
+            } else {
+                service.chart_schema_bytes().await.map(|_| ())
+            };
+            let error = result.unwrap_err();
+            assert!(
+                error.downcast_ref::<HttpError>().is_none(),
+                "{body}: {error:#}"
+            );
+        }
     }
 
     let (uri, _server) = start_sequence_server(vec![http_response("404 Not Found", "")]).await;

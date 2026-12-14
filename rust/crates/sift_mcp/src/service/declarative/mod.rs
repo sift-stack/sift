@@ -15,6 +15,8 @@ use tokio::sync::Mutex;
 
 use crate::{ClientName, service::remote_files::RestConfig};
 
+pub(crate) mod hosted;
+
 #[cfg(test)]
 pub(crate) mod test;
 
@@ -35,7 +37,8 @@ const MAX_ERROR_BODY_CHARS: usize = 500;
 pub struct DeclarativeService {
     // Absent only when the server runs without a REST endpoint.
     client: Option<RestClient>,
-    /// Replaces the OS user cache directory. Always unset in tests until `with_cache_root`.
+    /// Local schema cache directory. Hosted instances never use the filesystem cache.
+    /// Always unset in tests until `with_cache_root`.
     cache_root: Option<PathBuf>,
     /// Serializes cache refreshes within this process. Other processes may download too; the
     /// atomic rename keeps every reader on a complete file.
@@ -149,6 +152,28 @@ impl DeclarativeService {
         self.default_surface
     }
 
+    /// Build a request-local hosted service around the shared transport pool, without
+    /// initializing another HTTP client or looking up a machine-local cache directory.
+    pub(crate) fn with_client(
+        config: RestConfig,
+        cli_version: &str,
+        http: reqwest::Client,
+    ) -> Self {
+        Self {
+            default_surface: ChartSurface::default_for(config.client_name),
+            client: Some(RestClient {
+                http,
+                base_uri: config.rest_uri.trim_end_matches('/').to_owned(),
+                api_key: config.api_key,
+                user_agent: format!("{}/{cli_version}", config.client_name.as_str()),
+            }),
+            cache_root: None,
+            refresh: Arc::default(),
+            last_check: LastResult::default(),
+            last_share_link: LastResult::default(),
+        }
+    }
+
     /// Tests pick their own private cache root, so none touches the real user cache.
     #[cfg(test)]
     pub(crate) fn with_cache_root(mut self, root: &Path) -> Self {
@@ -158,6 +183,18 @@ impl DeclarativeService {
 
     /// Downloads the schema fresh, bypassing the cache, and returns the exact bytes served.
     pub async fn chart_schema_bytes(&self) -> Result<Vec<u8>> {
+        let bytes = self.download_schema_bytes().await?;
+        Self::validate_schema(&bytes)?;
+        Ok(bytes)
+    }
+
+    /// Downloads and validates fresh schema JSON without parsing the response twice.
+    pub(crate) async fn chart_schema_json(&self) -> Result<Value> {
+        let bytes = self.download_schema_bytes().await?;
+        Self::validate_schema(&bytes)
+    }
+
+    async fn download_schema_bytes(&self) -> Result<Vec<u8>> {
         let response = self
             .send(Method::GET, SCHEMA_PATH, None)
             .await
@@ -166,7 +203,6 @@ impl DeclarativeService {
             .bytes()
             .await
             .context("failed to read the declarative chart schema response")?;
-        Self::validate_schema(&bytes)?;
         Ok(bytes.to_vec())
     }
 
@@ -304,14 +340,14 @@ impl DeclarativeService {
         }
     }
 
-    /// Requires a JSON object with an object `$defs`. The bytes are kept as served.
-    fn validate_schema(bytes: &[u8]) -> Result<()> {
+    /// Returns the parsed schema only when it has an object `$defs`; bytes stay unchanged.
+    fn validate_schema(bytes: &[u8]) -> Result<Value> {
         let schema: Value = serde_json::from_slice(bytes)
             .context("failed to decode the declarative chart schema response")?;
         if !schema.get("$defs").is_some_and(Value::is_object) {
             bail!("the declarative chart schema response is not a JSON Schema with `$defs`");
         }
-        Ok(())
+        Ok(schema)
     }
 
     /// True for a valid schema file modified less than 24 hours ago (not in the future).
