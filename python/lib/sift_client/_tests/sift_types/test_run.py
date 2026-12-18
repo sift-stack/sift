@@ -176,6 +176,11 @@ class TestRun:
         assert unbounded.start_time is None
         assert unbounded.stop_time is None
 
+    def test_import_data_forwards_compression(self, mock_run):
+        mock_run.import_data("data.tdms", compression="gzip")
+        kwargs = mock_run.client.data_import.import_from_path.call_args.kwargs
+        assert kwargs["compression"] == "gzip"
+
     def test_import_data_passes_a_list_of_paths(self, mock_run):
         paths = ["a.csv", "b.csv"]
         mock_run.import_data(paths, leave_run_open=True)
@@ -187,6 +192,7 @@ class TestRun:
             run=mock_run,
             show_progress=None,
             leave_run_open=True,
+            compression=None,
         )
 
     def test_import_data_passes_a_config_mapping(self, mock_run):
@@ -201,6 +207,7 @@ class TestRun:
             run=mock_run,
             show_progress=None,
             leave_run_open=False,
+            compression=None,
         )
 
     def test_assets_property_calls_client(self, mock_run, mock_client):

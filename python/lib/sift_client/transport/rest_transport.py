@@ -116,6 +116,11 @@ class RestClient:
         """
         return self._base_url
 
+    @property
+    def request_timeout(self) -> float | tuple[float, float] | None:
+        """Configured timeout for requests that don't set their own."""
+        return self._request_timeout
+
     def close(self) -> None:
         """Close the REST client session."""
         self._client._session.close()

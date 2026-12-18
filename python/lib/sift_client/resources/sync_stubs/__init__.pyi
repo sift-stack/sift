@@ -9,7 +9,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
     from datetime import datetime, timedelta
     from pathlib import Path
-    from typing import TYPE_CHECKING, Any, BinaryIO, Sequence
+    from typing import TYPE_CHECKING, Any, BinaryIO, Literal, Sequence
 
     import pandas as pd
     import pyarrow as pa
@@ -1762,6 +1762,7 @@ class DataImportAPI:
         run_name: str | None = None,
         show_progress: bool | None = None,
         leave_run_open: bool = False,
+        compression: Literal["gzip"] | None = None,
     ) -> Job:
         """Import data from a local file, or from a list of files.
 
@@ -1885,6 +1886,8 @@ class DataImportAPI:
                 is coming to the run, then call ``Run.stop`` after the last
                 import. Ignored when the import has no run. Defaults to false,
                 which stops the run when the import finishes.
+            compression: Use ``"gzip"`` to upload a temporary compressed copy.
+                Off by default. Ignored for ZIP files and multi-file imports.
 
         Returns:
             A ``Job`` handle for the pending import. Call
@@ -1899,7 +1902,7 @@ class DataImportAPI:
                 ``asset``. Also if one config is passed with two or more
                 paths, or a config mapping names a path that is not in the
                 list. Also if a list of paths includes a Chapter 10 file, or
-                ``run`` is set for one.
+                ``run`` is set for one, or ``compression`` is unsupported.
         """
         ...
 

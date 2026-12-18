@@ -29,6 +29,7 @@ if __name__ == "__main__":
     import_job = client.data_import.import_from_path(
         "sample_data_waveform.tdms",
         asset=asset_name,
+        compression="gzip",  # Optional. Uses temporary disk space.
     )
 
     import_job.wait_until_complete()

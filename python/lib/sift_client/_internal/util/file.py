@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import gzip
 import os
+import shutil
 import struct
 import warnings
 import zipfile
@@ -10,6 +12,7 @@ import sift_client as _sift_client_module
 from sift_client._internal.util.http import raise_for_status
 from sift_client._internal.util.progress import alive_bar
 from sift_client.errors import SiftWarning
+from sift_client.transport.rest_transport import DEFAULT_REST_TIMEOUT
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -52,6 +55,7 @@ def upload_file(
     *,
     rest_client: RestClient,
     show_progress: bool = False,
+    content_encoding: str | None = None,
 ) -> dict:
     """Upload a file to a presigned URL.
 
@@ -60,6 +64,7 @@ def upload_file(
         file_path: Path to the file to upload.
         rest_client: The SDK rest client to use for the upload.
         show_progress: If True, display a progress spinner during upload.
+        content_encoding: HTTP encoding already applied to the file, if any.
 
     Returns:
         The parsed JSON response from the server.
@@ -67,10 +72,18 @@ def upload_file(
     Raises:
         requests.HTTPError: If the upload request fails.
     """
-    file_size = file_path.stat().st_size
+    headers = {"Content-Disposition": f'attachment; filename="{file_path.name}"'}
+    if content_encoding is not None:
+        headers["Content-Encoding"] = content_encoding
+
+    # A buffering proxy can leave the server over a minute of validation and
+    # staging after the client sends the last byte of a large gzip upload.
+    options = {}
+    if content_encoding == "gzip" and rest_client.request_timeout == DEFAULT_REST_TIMEOUT:
+        options["timeout"] = (DEFAULT_REST_TIMEOUT, 300.0)
 
     with alive_bar(
-        file_size,
+        file_path.stat().st_size,
         title=f"Upload [{file_path.name}]",
         spinner="dots_waves",
         spinner_length=7,
@@ -80,11 +93,7 @@ def upload_file(
     ) as bar:
         with open(file_path, "rb") as file:
             wrapped = _ProgressReader(file, bar)
-            response = rest_client.post(
-                signed_url,
-                data=wrapped,
-                headers={"Content-Disposition": f'attachment; filename="{file_path.name}"'},
-            )
+            response = rest_client.post(signed_url, data=wrapped, headers=headers, **options)
             raise_for_status(response)
             return response.json()
 
@@ -226,6 +235,12 @@ def extract_parquet_footer(path: Path) -> tuple[bytes, int]:
         f.seek(-(footer_len + 8), 2)
         footer_bytes = f.read(footer_len)
     return footer_bytes, os.path.getsize(path) - len(footer_bytes) - 8
+
+
+def _write_import_gzip(destination: Path, source: Path) -> None:
+    """Compress a single file without loading it into memory."""
+    with source.open("rb") as src, gzip.open(destination, "wb", compresslevel=6) as dst:
+        shutil.copyfileobj(src, dst, length=1024 * 1024)
 
 
 def _write_import_zip(archive: Path, paths: list[Path]) -> None:
