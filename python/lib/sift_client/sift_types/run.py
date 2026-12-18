@@ -22,7 +22,7 @@ from sift_client.util.metadata import metadata_dict_to_proto, metadata_proto_to_
 
 if TYPE_CHECKING:
     from pathlib import Path
-    from typing import Mapping, Sequence
+    from typing import Literal, Mapping, Sequence
 
     from sift_stream_bindings import RunFormPy
 
@@ -161,6 +161,7 @@ class Run(BaseType[RunProto, "Run"], FileAttachmentsMixin):
         data_type: DataTypeKey | None = None,
         show_progress: bool | None = None,
         leave_run_open: bool = False,
+        compression: Literal["gzip"] | None = None,
     ) -> Job:
         """Import data from a file, or a list of files, into this run.
 
@@ -186,6 +187,8 @@ class Run(BaseType[RunProto, "Run"], FileAttachmentsMixin):
             leave_run_open: If true, the import does not mark this run
                 stopped, so run-stop automations do not fire. Defaults to
                 false.
+            compression: Use ``"gzip"`` to upload a temporary compressed copy.
+                Off by default. Ignored for ZIP files and multi-file imports.
 
         Returns:
             A ``Job`` handle for the pending import.
@@ -201,6 +204,7 @@ class Run(BaseType[RunProto, "Run"], FileAttachmentsMixin):
             run=self,
             show_progress=show_progress,
             leave_run_open=leave_run_open,
+            compression=compression,
         )
 
 
