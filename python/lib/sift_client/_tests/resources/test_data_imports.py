@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import gzip
 import uuid
 import warnings
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pandas as pd
 import pytest
@@ -725,7 +726,10 @@ class TestImportFromPathClearsDetectedChannels:
             is job
         )
         api._low_level_client.create_from_upload.assert_awaited()
-        assert api._low_level_client.create_from_upload.await_args.kwargs["leave_run_open"] is True
+        upload = api._low_level_client.create_from_upload.await_args
+        assert upload.kwargs["leave_run_open"] is True
+        assert upload.args[0].asset_name == "my_asset"
+        assert upload.args[0].data == []
 
     @pytest.mark.asyncio
     async def test_mcap_data_cleared(self, tmp_path, monkeypatch):
@@ -738,9 +742,6 @@ class TestImportFromPathClearsDetectedChannels:
         )
 
         await self._import(tmp_path, "log.mcap", detected)
-
-        assert detected.data == []
-        assert detected.asset_name == "my_asset"
 
     @pytest.mark.asyncio
     async def test_ulog_data_cleared(self, tmp_path, monkeypatch):
@@ -757,8 +758,6 @@ class TestImportFromPathClearsDetectedChannels:
         )
 
         await self._import(tmp_path, "log.ulg", detected)
-
-        assert detected.data == []
 
 
 class TestCsvToProto:
@@ -2232,6 +2231,33 @@ class TestImportFromPathUploads:
         assert not Path(post.call_args.kwargs["data"].name).exists()
 
     @pytest.mark.asyncio
+    async def test_concurrent_gzip_imports_keep_targets_separate(self, tmp_path):
+        first = tmp_path / "first.tdms"
+        second = tmp_path / "second.tdms"
+        first.touch()
+        second.touch()
+        shared = TdmsImportConfig(asset_name="original")
+        api, _, create, _ = self._api()
+
+        await asyncio.gather(
+            api.import_from_path(
+                first, config=shared, asset="a", run="existing", compression="gzip"
+            ),
+            api.import_from_path(
+                second, config=shared, asset="b", run_name="new", compression="gzip"
+            ),
+        )
+
+        create.assert_has_awaits(
+            [
+                call(TdmsImportConfig(asset_name="a", run_id="existing"), leave_run_open=False),
+                call(TdmsImportConfig(asset_name="b", run_name="new"), leave_run_open=False),
+            ],
+            any_order=True,
+        )
+        assert shared == TdmsImportConfig(asset_name="original")
+
+    @pytest.mark.asyncio
     async def test_compression_failure_precedes_import_creation(self, tmp_path):
         path = tmp_path / "a.csv"
         path.touch()
@@ -2446,8 +2472,12 @@ class TestImportFromPathUploads:
         detect.assert_not_awaited()
         create_batch.assert_not_awaited()
         assert create_from_upload.await_count == 2
-        assert create_from_upload.await_args_list[0].args[0] is supplied
-        assert create_from_upload.await_args_list[1].args[0] is supplied
+        expected = self._csv()
+        expected.asset_name = "my_asset"
+        expected.run_name = path.name
+        for upload in create_from_upload.await_args_list:
+            assert upload.args[0] == expected
+        assert supplied == self._csv()
 
 
 class TestImportFromPathCh10:

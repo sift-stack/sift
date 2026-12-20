@@ -341,7 +341,8 @@ class DataImportAPIAsync(ResourceBase):
             paths, prepared, asset, run, run_name
         )
         if len(paths) == 1:
-            file_config = prepared[0]
+            # Concurrent imports can share a config but target different assets and runs.
+            file_config = prepared[0].model_copy()
             file_config.asset_name = asset_name
             if run_id is not None:
                 file_config.run_id = run_id
