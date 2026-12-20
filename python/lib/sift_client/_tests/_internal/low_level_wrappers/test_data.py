@@ -38,7 +38,7 @@ from __future__ import annotations
 import warnings
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Any, Iterator, Mapping, Sequence, cast
+from typing import TYPE_CHECKING, Any, Iterator, Mapping, Sequence, cast
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -55,6 +55,9 @@ from sift_client.sift_types.channel import (
     ChannelBitFieldElement,
     ChannelDataType,
 )
+
+if TYPE_CHECKING:
+    from sift.data.v2.data_pb2 import Query
 
 _NOW = datetime(2025, 1, 1, tzinfo=timezone.utc)
 _WINDOW_END = _NOW + timedelta(days=1)
@@ -159,7 +162,7 @@ def _patch_deserializer(sentinel_to_frames: dict[str, dict[str, pd.DataFrame]]) 
     return patch.object(
         DataLowLevelClient,
         "try_deserialize_channel_data",
-        staticmethod(lambda s: sentinel_to_frames[s]),
+        staticmethod(lambda s, runs: sentinel_to_frames[s]),
     )
 
 
@@ -194,28 +197,19 @@ def _fake_grpc(
 
     async def fake_impl(
         *,
-        channel_ids: list[str],
-        page_size: int | None = None,
-        page_token: str | None = None,
-        order_by: str | None = None,
+        query: Query,
         **kwargs: Any,
     ) -> tuple[list[str], str]:
-        call_log.append({"channel_ids": list(channel_ids), **kwargs})
-        data: list[str] = []
-        more_remaining = False
-        for cid in channel_ids:
-            i = next_page_index[cid]
-            if i >= len(channel_to_pages[cid]):
-                continue  # this channel is exhausted; just emit nothing
-            sentinel = f"{cid}|{i}"
-            page = channel_to_pages[cid][i]
-            sentinel_to_frames[sentinel] = dict(page) if isinstance(page, dict) else {cid: page}
-            data.append(sentinel)
-            next_page_index[cid] += 1
-            if next_page_index[cid] < len(channel_to_pages[cid]):
-                more_remaining = True
-        # ``_handle_pagination`` loops until it sees ``page_token == ""``.
-        return data, ("next" if more_remaining else "")
+        cid = query.channel.channel_id
+        call_log.append({"channel_ids": [cid], **kwargs})
+        i = next_page_index[cid]
+        if i >= len(channel_to_pages[cid]):
+            return [], ""
+        sentinel = f"{cid}|{i}"
+        page = channel_to_pages[cid][i]
+        sentinel_to_frames[sentinel] = dict(page) if isinstance(page, dict) else {cid: page}
+        next_page_index[cid] += 1
+        return [sentinel], "next" if next_page_index[cid] < len(channel_to_pages[cid]) else ""
 
     original_impl = client._get_data_impl
     client._get_data_impl = fake_impl  # type: ignore[method-assign]

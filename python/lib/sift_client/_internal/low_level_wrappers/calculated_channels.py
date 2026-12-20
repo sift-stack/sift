@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from sift.calculated_channels.v2.calculated_channels_pb2 import (
+    BatchResolveCalculatedChannelsRequest,
+    BatchResolveCalculatedChannelsResponse,
     CalculatedChannelValidationResult,
     CreateCalculatedChannelResponse,
     GetCalculatedChannelRequest,
@@ -16,6 +18,7 @@ from sift.calculated_channels.v2.calculated_channels_pb2 import (
     UpdateCalculatedChannelResponse,
 )
 from sift.calculated_channels.v2.calculated_channels_pb2_grpc import CalculatedChannelServiceStub
+from sift.common.type.v1.resource_identifier_pb2 import ResourceIdentifier
 
 from sift_client._internal.low_level_wrappers.base import DEFAULT_PAGE_SIZE, LowLevelClientBase
 from sift_client.sift_types.calculated_channel import (
@@ -24,6 +27,9 @@ from sift_client.sift_types.calculated_channel import (
     CalculatedChannelUpdate,
 )
 from sift_client.transport import GrpcClient, WithGrpcClient
+
+if TYPE_CHECKING:
+    from sift.calculated_channels.v1.calculated_channels_pb2 import ExpressionRequest
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +47,65 @@ class CalculatedChannelsLowLevelClient(LowLevelClientBase, WithGrpcClient):
             grpc_client: The gRPC client to use for making API calls.
         """
         super().__init__(grpc_client)
+
+    async def resolve_for_data(
+        self,
+        channels: list[CalculatedChannel | CalculatedChannelCreate],
+        run_id: str | None,
+    ) -> dict[str, ExpressionRequest]:
+        """Resolve each named calculation to one concrete expression for GetData."""
+        request = BatchResolveCalculatedChannelsRequest()
+        for channel in channels:
+            item = request.requests.add(run=ResourceIdentifier(id=run_id) if run_id else None)
+            if isinstance(channel, CalculatedChannel):
+                # Resolve the version the caller fetched, including historical versions.
+                if channel.proto is None:
+                    item.identifier.id = channel._id_or_error
+                    continue
+                config = channel.proto.calculated_channel_configuration
+            else:
+                if not channel.expression:
+                    raise ValueError(f"Calculated channel {channel.name!r} needs an expression.")
+                if channel.asset_ids or channel.tag_ids:
+                    # Setting even all_assets=False would clear the selection oneof.
+                    channel = channel.model_copy(update={"all_assets": None})
+                elif run_id:
+                    channel = channel.model_copy(update={"all_assets": True})
+                else:
+                    raise ValueError(f"Provide a run or asset selection for {channel.name!r}.")
+                config = channel.to_proto().calculated_channel_configuration
+            item.calculated_channel_configuration.CopyFrom(config)
+
+        stub = self._grpc_client.get_stub(CalculatedChannelServiceStub)
+        response: BatchResolveCalculatedChannelsResponse = (
+            await stub.BatchResolveCalculatedChannels(request)
+        )
+        # Inline responses have no identifier, so a partial batch cannot be matched safely.
+        if len(response.responses) != len(channels):
+            raise ValueError("Could not resolve all requested calculated channels.")
+        expressions = {}
+        for channel, result in zip(channels, response.responses):
+            if not result.resolved:
+                reasons = [
+                    e.error_message
+                    if e.asset_name in e.error_message
+                    else f"{e.asset_name}: {e.error_message}"
+                    for e in result.unresolved
+                ]
+                reason = " ".join(reasons) or "No matching assets."
+                raise ValueError(f"Cannot resolve {channel.name!r}. {reason}")
+            if len(result.resolved) > 1:
+                raise ValueError(
+                    f"Multiple series match {channel.name!r}. Narrow the run or asset selection."
+                )
+            expression = result.resolved[0].expression_request
+            if not expression.expression:
+                raise ValueError(f"No expression returned for {channel.name!r}.")
+            if isinstance(channel, CalculatedChannel) and channel.proto is not None:
+                # Saved function versions live on the channel, outside its configuration.
+                expression.function_dependencies.extend(channel.proto.function_dependencies)
+            expressions[channel.name] = expression
+        return expressions
 
     async def get_calculated_channel(
         self,

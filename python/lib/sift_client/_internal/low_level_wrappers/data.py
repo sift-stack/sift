@@ -4,12 +4,13 @@ import asyncio
 import logging
 import time
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Callable, Tuple, cast
+from typing import TYPE_CHECKING, Any, Callable, Sequence, Tuple, cast
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict
 from sift.data.v2.data_pb2 import (
     BitFieldValues,
+    CalculatedChannelQuery,
     ChannelQuery,
     GetDataRequest,
     GetDataResponse,
@@ -19,23 +20,22 @@ from sift.data.v2.data_pb2_grpc import DataServiceStub
 
 from sift_client._internal.disk_cache import DiskCache
 from sift_client._internal.low_level_wrappers.base import LowLevelClientBase
+from sift_client._internal.low_level_wrappers.calculated_channels import (
+    CalculatedChannelsLowLevelClient,
+)
 from sift_client._internal.time import to_timestamp_nanos, to_timestamp_pb
 from sift_client._internal.util.progress import alive_bar
 from sift_client.sift_types.channel import Channel, ChannelDataType
 from sift_client.transport import WithGrpcClient
 
 if TYPE_CHECKING:
+    from sift_client.sift_types.calculated_channel import CalculatedChannel, CalculatedChannelCreate
     from sift_client.transport.grpc_transport import GrpcClient
 
 # Configure logging
 logger = logging.getLogger(__name__)
 
 CHANNELS_DEFAULT_PAGE_SIZE = 100_000
-# TODO: There is a pagination issue API side when requesting multiple channels in single request.
-# If all data points for all channels in a single request don't fit into a single page, then
-# paging seems to omit all but a single channel. We can increase this batch size once that issue
-# has been resolved. In the mean time each channel gets its own request.
-REQUEST_BATCH_SIZE = 1
 # Caps concurrent wire requests to stay within backend rate limits.
 MAX_PARALLEL_DATA_REQUESTS = 500
 
@@ -570,42 +570,33 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
                     )
             self.channel_cache.name_id_map[channel.name] = str(channel.id_)
 
-    # TODO: Cache calls. Only read cache if end_time is more than 30 min in the past.
-    #       Also, consider manually caching full channel data and evaluating start/end times while ignoring pagination. Do this ful caching at a higher  level though to handle case where pagination fails.
     async def _get_data_impl(
         self,
         *,
-        channel_ids: list[str],
-        run_id: str | None = None,
-        start_time: pd.Timestamp | datetime | None = None,
-        end_time: pd.Timestamp | datetime,
-        page_size: int | None = None,
-        page_token: str | None = None,
-        order_by: str | None = None,
-    ) -> tuple[list[Any], str | None]:
-        """Get the data for a channel during a run."""
-        queries = [
-            Query(channel=ChannelQuery(channel_id=channel_id, run_id=run_id))
-            for channel_id in channel_ids
-        ]
-        request_kwargs: dict[str, Any] = {
-            "queries": queries,
-            "sample_ms": 0,
-            "start_time": to_timestamp_pb(start_time) if start_time else None,
-            "end_time": to_timestamp_pb(end_time),
-            "page_size": page_size,
-            "page_token": page_token,
-        }
-
-        request = GetDataRequest(**request_kwargs)
+        query: Query,
+        start_time: pd.Timestamp,
+        end_time: pd.Timestamp,
+        page_size: int,
+        page_token: str,
+    ) -> tuple[Sequence[Any], str]:
+        """Fetch one page, keeping the point budget independent for each query."""
+        request = GetDataRequest(
+            queries=[query],
+            sample_ms=0,
+            start_time=to_timestamp_pb(start_time),
+            end_time=to_timestamp_pb(end_time),
+            page_size=page_size,
+            page_token=page_token,
+        )
         response = await self._grpc_client.get_stub(DataServiceStub).GetData(request)
         response = cast("GetDataResponse", response)
-        return response.data, response.next_page_token  # type: ignore # mypy doesn't know RepeatedCompositeFieldContainer can be treated like a list
+        return response.data, response.next_page_token
 
     async def _paginate_channel_data(
         self,
         *,
-        kwargs: dict[str, Any],
+        query: Query,
+        window: TimeRange,
         page_size: int | None,
         max_points: int | None,
         on_page: Callable[[int], None] | None = None,
@@ -631,12 +622,17 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
             pages_remaining = None  # exhaust via the page token
 
         deserialized: list[dict[str, pd.DataFrame]] = []
-        page_token: str | None = ""
+        page_token = ""
+        calculated_runs: set[str] | None = set() if query.HasField("calculated_channel") else None
         while True:
             page, page_token = await self._get_data_impl(
-                page_size=page_size, page_token=page_token, **kwargs
+                query=query,
+                start_time=window[0],
+                end_time=window[1],
+                page_size=page_size,
+                page_token=page_token,
             )
-            frames = [self.try_deserialize_channel_data(d) for d in page]
+            frames = [self.try_deserialize_channel_data(d, calculated_runs) for d in page]
             deserialized.extend(frames)
             if on_page is not None:
                 on_page(sum(len(df) for frame in frames for df in frame.values()))
@@ -778,6 +774,7 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
         self,
         *,
         channels: list[Channel],
+        calculated_channels: list[CalculatedChannel | CalculatedChannelCreate] | None = None,
         run_id: str | None = None,
         start_time: pd.Timestamp | datetime | None = None,
         end_time: pd.Timestamp | datetime | None = None,
@@ -794,15 +791,9 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
 
         self._update_name_id_map(channels)
 
-        # Two work queues. Fully uncached channels share the full range
-        # and get batched; partial-hit channels carry per-gap ranges
-        # and go one fetch at a time. ``fetched_ranges_per_channel``
-        # records the exact ``[s, e]`` windows we asked the wire about,
-        # per channel — used downstream to record empty refs (a "no
-        # data here" coverage claim) so a repeat of a known-empty
-        # query is a cache hit instead of another wire call.
-        fully_uncached: list[str] = []
-        partial_gaps: list[tuple[str, list[TimeRange]]] = []
+        # Each query has its own page token and point budget. Only ingested
+        # channels look up cached segments and record gaps for cache writes.
+        specs: list[tuple[Query, TimeRange, str]] = []
         fetched_ranges_per_channel: dict[str, list[TimeRange]] = {}
         # Points served from cache, counted the same way wire pages are
         # (per element frame, so ``.size`` covers bitfield columns). Seeds
@@ -831,50 +822,21 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
                 for name in cached_data.columns:
                     ret_data[name] = cached_data[[name]]
 
-            if not gaps:
-                continue
-            fetched_ranges_per_channel.setdefault(cid, []).extend(gaps)
-            if len(gaps) == 1 and gaps[0] == (query_start, query_end):
-                fully_uncached.append(cid)
-            else:
-                partial_gaps.append((cid, gaps))
+            if gaps:
+                fetched_ranges_per_channel.setdefault(cid, []).extend(gaps)
+                query = Query(channel=ChannelQuery(channel_id=cid, run_id=run_id))
+                specs.extend((query, gap, channel.name) for gap in gaps)
 
-        # One spec per wire query: the fetch kwargs plus a human-readable
-        # label for the progress bar. Built before the bar so its total
-        # is the dispatched-query count, then turned into coroutines
-        # inside the bar block where the ``on_page`` callback exists.
-        specs: list[tuple[dict[str, Any], str]] = []
-        id_to_name = {channel.id_: channel.name for channel in channels}
-        # Batch fully-uncached channels (sharing the full requested
-        # range) into one wire call each.
-        batch_size = REQUEST_BATCH_SIZE
-        for i in range(0, len(fully_uncached), batch_size):
-            batch = fully_uncached[i : i + batch_size]
-            specs.append(
-                (
-                    {
-                        "channel_ids": batch,
-                        "run_id": run_id,
-                        "start_time": query_start,
-                        "end_time": query_end,
-                    },
-                    ", ".join(id_to_name.get(cid, cid) for cid in batch),
+        raw_count = len(specs)
+        if calculated_channels:
+            resolver = CalculatedChannelsLowLevelClient(self._grpc_client)
+            expressions = await resolver.resolve_for_data(calculated_channels, run_id)
+            for name, expression in expressions.items():
+                calculation = CalculatedChannelQuery(
+                    channel_key=name, expression=expression, run_id=run_id
                 )
-            )
-
-        # Partial gaps: one fetch per (channel, gap).
-        for cid, gaps in partial_gaps:
-            for gap_start, gap_end in gaps:
                 specs.append(
-                    (
-                        {
-                            "channel_ids": [cid],
-                            "run_id": run_id,
-                            "start_time": gap_start,
-                            "end_time": gap_end,
-                        },
-                        f"{id_to_name.get(cid, cid)} [{gap_start:%H:%M:%S}-{gap_end:%H:%M:%S}]",
-                    )
+                    (Query(calculated_channel=calculation), (query_start, query_end), name)
                 )
 
         with alive_bar(
@@ -927,13 +889,16 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
 
             _sem = asyncio.Semaphore(MAX_PARALLEL_DATA_REQUESTS)
 
-            async def _tick(kwargs: dict[str, Any], label: str) -> Any:
+            async def _tick(
+                query: Query, window: TimeRange, label: str
+            ) -> list[dict[str, pd.DataFrame]]:
                 async with _sem:
                     in_flight.append(label)
                     _render()
                     try:
                         return await self._paginate_channel_data(
-                            kwargs=kwargs,
+                            query=query,
+                            window=window,
                             page_size=page_size,
                             max_points=max_results,
                             on_page=on_page,
@@ -949,7 +914,7 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
             # Keep ``gather`` (not ``as_completed``) so pages stay in
             # submission order: ``_merge_pages`` lets later-positioned
             # pages win on duplicate timestamps.
-            pages = await asyncio.gather(*[_tick(kw, lbl) for kw, lbl in specs])
+            pages = await asyncio.gather(*(_tick(*spec) for spec in specs))
 
             # Replace the live line with a past-tense summary so the
             # receipt reads as a result, not a mid-flight tick. The rate
@@ -969,7 +934,7 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
             else:
                 summary = f"Loaded {total:,} points"
             bar.text(summary)
-        ret_data = self._merge_pages(pages, initial=ret_data)
+        ret_data = self._merge_pages(pages[:raw_count], initial=ret_data)
 
         # Pure cache hits never reach ``_update_cache`` because nothing
         # was fetched (``fetched_ranges_per_channel`` is empty). When
@@ -985,6 +950,8 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
                 run_id=run_id,
             )
 
+        if calculated_channels:
+            ret_data.update(self._merge_pages(pages[raw_count:], initial={}))
         return ret_data
 
     def _merge_pages(
@@ -1027,8 +994,10 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
         return ret_data
 
     @staticmethod
-    def try_deserialize_channel_data(channel_data: Any) -> dict[str, pd.DataFrame]:
-        """Deserialize a channel data object into a numpy array."""
+    def try_deserialize_channel_data(
+        channel_data: Any, calculated_runs: set[str] | None = None
+    ) -> dict[str, pd.DataFrame]:
+        """Decode a series, guarding against merging distinct runs of a calculation."""
         data_type = ChannelDataType.from_str(channel_data.type_url)
         if data_type is None:
             raise ValueError(f"Unknown data type: {channel_data.type_url}")
@@ -1036,13 +1005,20 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
         proto_data_class = ChannelDataType.proto_data_class(data_type)
         proto_data_value = proto_data_class.FromString(channel_data.value)
         metadata = proto_data_value.metadata
+        channel_name = metadata.channel.name
+        if calculated_runs is not None:
+            # GetData echoes the calculation key in channel_id, with a blank name.
+            channel_name = metadata.channel.channel_id
+            calculated_runs.add(metadata.run.run_id)
+            if len(calculated_runs) > 1:
+                raise ValueError(f"Multiple runs match {channel_name!r}. Specify a run.")
         ret_data = {}
 
         components = (
             proto_data_value.values if proto_data_class is BitFieldValues else [proto_data_value]
         )
         for component in components:
-            name = metadata.channel.name
+            name = channel_name
             time_column = []
             value_column = []
             if proto_data_class is BitFieldValues:
