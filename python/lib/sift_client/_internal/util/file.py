@@ -12,7 +12,6 @@ import sift_client as _sift_client_module
 from sift_client._internal.util.http import raise_for_status
 from sift_client._internal.util.progress import alive_bar
 from sift_client.errors import SiftWarning
-from sift_client.transport.rest_transport import DEFAULT_REST_TIMEOUT
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -77,10 +76,13 @@ def upload_file(
         headers["Content-Encoding"] = content_encoding
 
     # A buffering proxy can leave the server over a minute of validation and
-    # staging after the client sends the last byte of a large gzip upload.
+    # staging after the client sends the last byte of a large gzip upload, so
+    # wait at least 300s for the response.
     options = {}
-    if content_encoding == "gzip" and rest_client.request_timeout == DEFAULT_REST_TIMEOUT:
-        options["timeout"] = (DEFAULT_REST_TIMEOUT, 300.0)
+    timeout = rest_client.request_timeout
+    if content_encoding == "gzip" and timeout is not None:
+        connect, read = timeout if isinstance(timeout, tuple) else (timeout, timeout)
+        options["timeout"] = (connect, max(read, 300.0))
 
     with alive_bar(
         file_path.stat().st_size,

@@ -35,7 +35,10 @@ class TestUploadFile:
         ("configured", "expected"),
         [
             (DEFAULT_REST_TIMEOUT, (DEFAULT_REST_TIMEOUT, 300.0)),
-            (10, 10),
+            (60, (60, 300.0)),
+            (10, (10, 300.0)),
+            (600, (600, 600)),
+            ((5, 30), (5, 300.0)),
             ((5, 600), (5, 600)),
             (None, None),
         ],

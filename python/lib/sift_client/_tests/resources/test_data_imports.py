@@ -2200,6 +2200,7 @@ class TestImportFromPathUploads:
         client = client or MagicMock()
         client.async_.jobs.get = AsyncMock(return_value=MagicMock())
         client.rest_client.post.return_value.json.return_value = {"jobId": "j1"}
+        client.rest_client.request_timeout = 60.0
         api = DataImportAPIAsync(client)
         api.detect_config = detect
         api._low_level_client = low_level
@@ -2213,9 +2214,10 @@ class TestImportFromPathUploads:
         api, _, _, _ = self._api(mock_client)
         post = mock_client.rest_client.post
 
-        def capture(url, *, data, headers):
+        def capture(url, *, data, headers, timeout):
             request = Request("POST", url, data=data, headers=headers).prepare()
             body = data.read()
+            assert timeout == (60.0, 300.0)
             assert request.headers["Content-Encoding"] == "gzip"
             assert request.headers["Content-Disposition"] == 'attachment; filename="test.tdms"'
             assert int(request.headers["Content-Length"]) == len(body) < len(original)
