@@ -1,0 +1,1 @@
+Added `client.rules.preview` to see which annotations saved rules or unsaved drafts would generate on a run. You can preview the whole run or a time window without saving rules, reports, or annotations.

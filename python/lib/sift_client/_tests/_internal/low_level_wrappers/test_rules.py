@@ -3,10 +3,21 @@
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
+import pandas as pd
 import pytest
-from sift.rule_evaluation.v1.rule_evaluation_pb2 import EvaluateRulesResponse
+from google.protobuf.timestamp_pb2 import Timestamp
+from sift.common.type.v1.resource_identifier_pb2 import ResourceIdentifier
+from sift.rule_evaluation.v1.rule_evaluation_pb2 import (
+    EvaluateRulesPreviewRequest,
+    EvaluateRulesPreviewResponse,
+    EvaluateRulesResponse,
+)
+from sift.rule_evaluation.v1.rule_evaluation_pb2_grpc import RuleEvaluationServiceStub
+from sift.rules.v1.rules_pb2 import DryRunAnnotation as DryRunAnnotationProto
 
 from sift_client._internal.low_level_wrappers.rules import RulesLowLevelClient
+from sift_client.sift_types import RuleAction, RuleAnnotationType, RuleCreate, RulePreviewResult
+from sift_client.sift_types.channel import ChannelReference
 
 START = datetime(2026, 1, 1, tzinfo=timezone.utc)
 END = datetime(2026, 1, 2, tzinfo=timezone.utc)
@@ -14,7 +25,7 @@ END = datetime(2026, 1, 2, tzinfo=timezone.utc)
 
 def _client_with_stub(stub: MagicMock) -> RulesLowLevelClient:
     grpc = MagicMock()
-    grpc.get_stub.return_value = stub
+    grpc.get_stub.side_effect = {RuleEvaluationServiceStub: stub}.__getitem__
     return RulesLowLevelClient(grpc)
 
 
@@ -68,3 +79,124 @@ class TestEvaluateRulesTimeRange:
         request = stub.EvaluateRules.call_args[0][0]
         assert request.WhichOneof("time") == "run"
         assert request.run.id == "run-1"
+
+
+@pytest.fixture
+def preview_stub():
+    # Any attempt to persist a rule, evaluate it, or fetch a job must fail.
+    stub = MagicMock(spec_set=["EvaluateRulesPreview"])
+    stub.EvaluateRulesPreview = AsyncMock(return_value=EvaluateRulesPreviewResponse())
+    return stub
+
+
+@pytest.mark.asyncio
+class TestEvaluateRulesPreview:
+    @pytest.mark.parametrize(
+        ("selector", "mode"),
+        [
+            ({"rule_ids": ["r1", "r2"]}, {"rules": {"rules": {"ids": {"ids": ["r1", "r2"]}}}}),
+            (
+                {"rule_client_keys": ["key"]},
+                {"rules": {"rules": {"client_keys": {"client_keys": ["key"]}}}},
+            ),
+            ({"rule_version_ids": ["v1"]}, {"rule_versions": {"rule_version_ids": ["v1"]}}),
+            ({"report_template_id": "t1"}, {"report_template": {"report_template": {"id": "t1"}}}),
+        ],
+    )
+    async def test_saved_selectors(self, preview_stub, selector, mode):
+        client = _client_with_stub(preview_stub)
+        result = await client.evaluate_rules_preview(
+            run_id="run-1", organization_id="org", **selector
+        )
+
+        preview_stub.EvaluateRulesPreview.assert_awaited_once_with(
+            EvaluateRulesPreviewRequest(
+                run=ResourceIdentifier(id="run-1"), organization_id="org", **mode
+            )
+        )
+        assert result == RulePreviewResult(created_annotation_count=0, dry_run_annotations=[])
+
+    @pytest.mark.parametrize(
+        ("start", "end"),
+        [
+            (START, END),
+            (pd.Timestamp("2026-01-01T00:00:00.000000123Z"), None),
+            (None, END),
+            (0, None),
+        ],
+    )
+    async def test_run_time_range(self, preview_stub, start, end):
+        client = _client_with_stub(preview_stub)
+        await client.evaluate_rules_preview(
+            run_id="run-1", rule_ids=["r1"], start_time=start, end_time=end
+        )
+
+        request = preview_stub.EvaluateRulesPreview.call_args.args[0]
+        assert request.WhichOneof("time") == "run_time_range"
+        window = request.run_time_range
+        assert window.run.id == "run-1"
+        for field, bound in (("start_time", start), ("end_time", end)):
+            assert window.HasField(field) == (bound is not None)
+            if bound is not None:
+                assert getattr(window, field).ToNanoseconds() == pd.Timestamp(bound).value
+
+    async def test_inline_config_without_creating_rule(self, preview_stub):
+        client = _client_with_stub(preview_stub)
+        draft = RuleCreate(
+            name="Overheat",
+            description="High temperature",
+            expression="$1 > 90",
+            asset_ids=["asset-1"],
+            channel_references=[
+                ChannelReference(channel_reference="$1", channel_identifier="temp")
+            ],
+            action=RuleAction.annotation(RuleAnnotationType.DATA_REVIEW, tags=[]),
+            is_external=True,
+        )
+        await client.evaluate_rules_preview(run_id="run-1", rule_configs=[draft])
+
+        preview_stub.EvaluateRulesPreview.assert_awaited_once()
+        request = preview_stub.EvaluateRulesPreview.call_args.args[0]
+        assert request.WhichOneof("mode") == "rule_configs"
+        (config,) = request.rule_configs.configs
+        assert config.name == draft.name
+        assert not config.HasField("rule_id")
+        assert list(config.asset_configuration.asset_ids) == ["asset-1"]
+        assert config.is_external
+        (condition,) = config.conditions
+        expression = condition.expression.calculated_channel
+        assert expression.expression == draft.expression
+        assert expression.channel_references["$1"].name == "temp"
+        assert (
+            condition.actions[0].configuration.annotation.annotation_type
+            == RuleAnnotationType.DATA_REVIEW.value
+        )
+
+    async def test_annotation_details(self, preview_stub):
+        client = _client_with_stub(preview_stub)
+        start = Timestamp(seconds=1, nanos=123)
+        end = Timestamp(seconds=2, nanos=456)
+        preview_stub.EvaluateRulesPreview.return_value = EvaluateRulesPreviewResponse(
+            created_annotation_count=2,
+            dry_run_annotations=[
+                DryRunAnnotationProto(
+                    name="Overheat",
+                    start_time=start,
+                    end_time=end,
+                    condition_id="c1",
+                    condition_version_id="v1",
+                ),
+                DryRunAnnotationProto(name="Low pressure", start_time=start, end_time=end),
+            ],
+        )
+        result = await client.evaluate_rules_preview(run_id="run-1", rule_ids=["r1", "r2"])
+
+        assert result.created_annotation_count == 2
+        first, second = result.dry_run_annotations
+        assert first.name == "Overheat"
+        assert first.start_time == pd.Timestamp("1970-01-01T00:00:01.000000123Z")
+        assert first.end_time == pd.Timestamp("1970-01-01T00:00:02.000000456Z")
+        assert first.condition_id == "c1"
+        assert first.condition_version_id == "v1"
+        assert second.condition_id is None
+        assert second.condition_version_id is None

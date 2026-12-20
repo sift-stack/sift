@@ -226,11 +226,13 @@ from sift_client.sift_types.resource_attribute import (
     ResourceAttributeValueType,
 )
 from sift_client.sift_types.rule import (
+    DryRunAnnotation,
     Rule,
     RuleAction,
     RuleActionType,
     RuleAnnotationType,
     RuleCreate,
+    RulePreviewResult,
     RuleUpdate,
     RuleVersion,
 )
@@ -325,6 +327,7 @@ __all__ = [
     "DataImportDetails",
     "DataImportStatus",
     "DataImportStatusDetails",
+    "DryRunAnnotation",
     "Flow",
     "FlowConfig",
     "FunctionDataType",
@@ -369,6 +372,7 @@ __all__ = [
     "RuleCreate",
     "RuleEvaluationDetails",
     "RuleEvaluationStatusDetails",
+    "RulePreviewResult",
     "RuleStatistics",
     "RuleUpdate",
     "RuleVersion",

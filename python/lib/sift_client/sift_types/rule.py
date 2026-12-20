@@ -4,8 +4,10 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from pydantic import field_validator
+import pandas as pd  # noqa: TC002
+from pydantic import BaseModel, ConfigDict, field_validator
 from sift.annotations.v1.annotations_pb2 import AnnotationType as AnnotationTypeProto
+from sift.rule_evaluation.v1.rule_evaluation_pb2 import EvaluateRulesPreviewResponse  # noqa: TC002
 from sift.rules.v1.rules_pb2 import (
     ActionKind,
     AnnotationActionConfiguration,
@@ -14,6 +16,7 @@ from sift.rules.v1.rules_pb2 import (
     UpdateActionRequest,
     WebhookActionConfiguration,
 )
+from sift.rules.v1.rules_pb2 import DryRunAnnotation as DryRunAnnotationProto
 
 from sift_client.sift_types._base import SiftEnum
 
@@ -34,6 +37,7 @@ from sift.rules.v1.rules_pb2 import (
     RuleVersion as RuleVersionProto,
 )
 
+from sift_client._internal.time import to_timestamp_nanos
 from sift_client.sift_types._base import BaseType, ModelCreate, ModelCreateUpdateBase, ModelUpdate
 from sift_client.sift_types.asset import Asset
 from sift_client.sift_types.channel import ChannelReference
@@ -469,4 +473,46 @@ class RuleVersion(BaseType[RuleVersionProto, "RuleVersion"]):
             ),
             is_archived=proto.is_archived,
             _client=sift_client,
+        )
+
+
+class DryRunAnnotation(BaseModel):
+    """An annotation a rule would create during evaluation.
+
+    Start and end times preserve nanosecond precision. A draft rule may have
+    no condition ID or condition version ID.
+    """
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    name: str
+    start_time: pd.Timestamp | datetime
+    end_time: pd.Timestamp | datetime
+    condition_id: str | None = None
+    condition_version_id: str | None = None
+
+    @classmethod
+    def _from_proto(cls, proto: DryRunAnnotationProto) -> DryRunAnnotation:
+        return cls(
+            name=proto.name,
+            start_time=to_timestamp_nanos(proto.start_time),
+            end_time=to_timestamp_nanos(proto.end_time),
+            condition_id=proto.condition_id or None,
+            condition_version_id=proto.condition_version_id or None,
+        )
+
+
+class RulePreviewResult(BaseModel):
+    """The number and details of annotations a rule evaluation would create."""
+
+    created_annotation_count: int
+    dry_run_annotations: list[DryRunAnnotation]
+
+    @classmethod
+    def _from_proto(cls, proto: EvaluateRulesPreviewResponse) -> RulePreviewResult:
+        return cls(
+            created_annotation_count=proto.created_annotation_count,
+            dry_run_annotations=[
+                DryRunAnnotation._from_proto(annotation) for annotation in proto.dry_run_annotations
+            ],
         )
