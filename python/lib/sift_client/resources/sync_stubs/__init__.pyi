@@ -1879,7 +1879,7 @@ class DataImportAPI:
             run_name: Name for a new run. Defaults to the filename if
                 neither ``run`` nor ``run_name`` is set. For a list of paths,
                 the default is the first file's name.
-            show_progress: If True, display a progress spinner during upload.
+            show_progress: Display progress bars for gzip compression and upload.
                 Defaults to True for sync, False for async.
             leave_run_open: If true, the import does not mark its run stopped,
                 so run-stop automations do not fire. Set this when more data

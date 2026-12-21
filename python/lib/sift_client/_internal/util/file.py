@@ -6,6 +6,7 @@ import shutil
 import struct
 import warnings
 import zipfile
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 import sift_client as _sift_client_module
@@ -14,6 +15,7 @@ from sift_client._internal.util.progress import alive_bar
 from sift_client.errors import SiftWarning
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
     from sift_client.transport.rest_transport import RestClient
@@ -34,6 +36,24 @@ class _ProgressReader:
 
     def __getattr__(self, name):
         return getattr(self._file_object, name)
+
+
+@contextmanager
+def _open_with_progress(
+    path: Path, *, title: str, show_progress: bool
+) -> Iterator[_ProgressReader]:
+    """Report bytes read from the file for this step."""
+    with alive_bar(
+        path.stat().st_size,
+        title=f"{title} [{path.name}]",
+        spinner="dots_waves",
+        spinner_length=7,
+        unit="B",
+        scale="SI",
+        disable=not show_progress,
+    ) as bar:
+        with path.open("rb") as file:
+            yield _ProgressReader(file, bar)
 
 
 def resolve_show_progress(*, is_sync: bool) -> bool:
@@ -62,7 +82,7 @@ def upload_file(
         signed_url: The presigned URL to upload to.
         file_path: Path to the file to upload.
         rest_client: The SDK rest client to use for the upload.
-        show_progress: If True, display a progress spinner during upload.
+        show_progress: If True, display a progress bar during upload.
         content_encoding: HTTP encoding already applied to the file, if any.
 
     Returns:
@@ -84,20 +104,10 @@ def upload_file(
         connect, read = timeout if isinstance(timeout, tuple) else (timeout, timeout)
         options["timeout"] = (connect, max(read, 300.0))
 
-    with alive_bar(
-        file_path.stat().st_size,
-        title=f"Upload [{file_path.name}]",
-        spinner="dots_waves",
-        spinner_length=7,
-        unit="B",
-        scale="SI",
-        disable=not show_progress,
-    ) as bar:
-        with open(file_path, "rb") as file:
-            wrapped = _ProgressReader(file, bar)
-            response = rest_client.post(signed_url, data=wrapped, headers=headers, **options)
-            raise_for_status(response)
-            return response.json()
+    with _open_with_progress(file_path, title="Upload", show_progress=show_progress) as file:
+        response = rest_client.post(signed_url, data=file, headers=headers, **options)
+        raise_for_status(response)
+        return response.json()
 
 
 def download_file(
@@ -239,10 +249,11 @@ def extract_parquet_footer(path: Path) -> tuple[bytes, int]:
     return footer_bytes, os.path.getsize(path) - len(footer_bytes) - 8
 
 
-def _write_import_gzip(destination: Path, source: Path) -> None:
+def _write_import_gzip(destination: Path, source: Path, show_progress: bool = False) -> None:
     """Compress a single file without loading it into memory."""
-    with source.open("rb") as src, gzip.open(destination, "wb", compresslevel=6) as dst:
-        shutil.copyfileobj(src, dst, length=1024 * 1024)
+    with _open_with_progress(source, title="Compressing", show_progress=show_progress) as src:
+        with gzip.open(destination, "wb", compresslevel=6) as dst:
+            shutil.copyfileobj(src, dst, length=1024 * 1024)
 
 
 def _write_import_zip(archive: Path, paths: list[Path]) -> None:

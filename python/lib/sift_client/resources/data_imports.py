@@ -262,7 +262,7 @@ class DataImportAPIAsync(ResourceBase):
             run_name: Name for a new run. Defaults to the filename if
                 neither ``run`` nor ``run_name`` is set. For a list of paths,
                 the default is the first file's name.
-            show_progress: If True, display a progress spinner during upload.
+            show_progress: Display progress bars for gzip compression and upload.
                 Defaults to True for sync, False for async.
             leave_run_open: If true, the import does not mark its run stopped,
                 so run-stop automations do not fire. Set this when more data
@@ -341,8 +341,7 @@ class DataImportAPIAsync(ResourceBase):
             paths, prepared, asset, run, run_name
         )
         if len(paths) == 1:
-            # Concurrent imports can share a config but target different assets and runs.
-            file_config = prepared[0].model_copy()
+            file_config = prepared[0]
             file_config.asset_name = asset_name
             if run_id is not None:
                 file_config.run_id = run_id
@@ -355,7 +354,7 @@ class DataImportAPIAsync(ResourceBase):
                     # Preserve the basename and finish compression before requesting the URL.
                     directory = stack.enter_context(tempfile.TemporaryDirectory())
                     path = Path(directory) / path.name
-                    await run_sync_function(_write_import_gzip, path, paths[0])
+                    await run_sync_function(_write_import_gzip, path, paths[0], show_progress)
                 data_import_id, upload_url = await self._low_level_client.create_from_upload(
                     file_config, leave_run_open=leave_run_open
                 )
@@ -424,16 +423,18 @@ class DataImportAPIAsync(ResourceBase):
         imports every channel. A supplied config keeps the channels you set.
         A Chapter 10 file has nothing to detect and gets a default config.
         """
-        if config is None:
-            if resolve_data_type_key(path.suffix.lower(), data_type) == DataTypeKey.CH10:
-                config = Ch10ImportConfig(asset_name="")
-            else:
-                config = await self._detect_import_config(
-                    path,
-                    data_type=data_type,
-                    time_format=time_format,
-                    relative_start_time=relative_start_time,
-                )
+        if config is not None:
+            # Keep the Parquet footer, asset, and run local to this file.
+            config = config.model_copy()
+        elif resolve_data_type_key(path.suffix.lower(), data_type) == DataTypeKey.CH10:
+            config = Ch10ImportConfig(asset_name="")
+        else:
+            config = await self._detect_import_config(
+                path,
+                data_type=data_type,
+                time_format=time_format,
+                relative_start_time=relative_start_time,
+            )
         await self._prepare_import_file(config, path)
         return config
 

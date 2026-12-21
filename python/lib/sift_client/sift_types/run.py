@@ -183,7 +183,7 @@ class Run(BaseType[RunProto, "Run"], FileAttachmentsMixin):
                 to configuration. A file with no entry is detected.
                 Auto-detected when omitted.
             data_type: Explicit data type key for ambiguous formats.
-            show_progress: Display a progress spinner during upload.
+            show_progress: Display progress bars for gzip compression and upload.
             leave_run_open: If true, the import does not mark this run
                 stopped, so run-stop automations do not fire. Defaults to
                 false.

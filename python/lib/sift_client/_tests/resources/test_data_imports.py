@@ -2231,6 +2231,27 @@ class TestImportFromPathUploads:
         assert not Path(post.call_args.kwargs["data"].name).exists()
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("show_progress", [True, False])
+    async def test_gzip_progress_tracks_source_bytes(self, tmp_path, show_progress):
+        path = tmp_path / "test.tdms"
+        path.write_bytes(b"x" * (1024 * 1024 + 17))
+        api, _, _, _ = self._api()
+        api._job_for_upload = AsyncMock()
+
+        with patch("sift_client._internal.util.file.alive_bar") as progress:
+            await api.import_from_path(
+                path,
+                config=TdmsImportConfig(asset_name="a"),
+                compression="gzip",
+                show_progress=show_progress,
+            )
+
+        assert progress.call_args.args == (path.stat().st_size,)
+        assert progress.call_args.kwargs["disable"] is not show_progress
+        bar = progress.return_value.__enter__.return_value
+        assert bar.call_args_list == [call(1024 * 1024), call(17)]
+
+    @pytest.mark.asyncio
     async def test_concurrent_gzip_imports_keep_targets_separate(self, tmp_path):
         first = tmp_path / "first.tdms"
         second = tmp_path / "second.tdms"
@@ -2256,6 +2277,19 @@ class TestImportFromPathUploads:
             any_order=True,
         )
         assert shared == TdmsImportConfig(asset_name="original")
+
+    @pytest.mark.asyncio
+    async def test_reused_parquet_config_extracts_footer_per_file(self, tmp_path, parquet_config):
+        api, _, create, _ = self._api()
+        for name, data, footer in [("a.parquet", b"PAR1a", b"x"), ("b.parquet", b"PAR1bb", b"yy")]:
+            path = tmp_path / name
+            path.write_bytes(data + footer + len(footer).to_bytes(4, "little") + b"PAR1")
+
+            await api.import_from_path(path, config=parquet_config)
+
+            uploaded = create.await_args.args[0]
+            assert (uploaded.footer_offset, uploaded.footer_length) == (len(data), len(footer))
+        assert (parquet_config.footer_offset, parquet_config.footer_length) == (0, 0)
 
     @pytest.mark.asyncio
     async def test_compression_failure_precedes_import_creation(self, tmp_path):
@@ -2426,7 +2460,8 @@ class TestImportFromPathUploads:
         call = create_batch.await_args
         assert call is not None
         configs = call.args[0]
-        assert configs["a.csv"] is supplied
+        assert configs["a.csv"] == supplied
+        assert configs["a.csv"] is not supplied
         assert configs["b.csv"] is detected
         assert call.kwargs["asset_name"] == "my_asset"
 
