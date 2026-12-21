@@ -5,7 +5,6 @@ from itertools import groupby
 from typing import TYPE_CHECKING, Any, Sequence, cast
 
 from sift.common.type.v1.resource_identifier_pb2 import (
-    ClientKeys,
     Ids,
     NamedResources,
     Names,
@@ -94,18 +93,13 @@ def _channel_reference_to_proto(ref: ChannelReference) -> ChannelReferenceProto:
 
 def _saved_rule_source(
     *,
-    rule_ids: Sequence[str] | None,
-    rule_version_ids: Sequence[str] | None,
-    report_template_id: str | None,
-    rule_client_keys: Sequence[str] | None = None,
+    rule_ids: Sequence[str] | None = None,
+    rule_version_ids: Sequence[str] | None = None,
+    report_template_id: str | None = None,
 ) -> dict[str, Any]:
     """Build the saved-rule selection shared by evaluation and preview."""
-    if rule_ids or rule_client_keys:
-        identifiers = (
-            ResourceIdentifiers(ids=Ids(ids=rule_ids))
-            if rule_ids
-            else ResourceIdentifiers(client_keys=ClientKeys(client_keys=rule_client_keys))
-        )
+    if rule_ids:
+        identifiers = ResourceIdentifiers(ids=Ids(ids=rule_ids))
         return {"rules": EvaluateRulesFromCurrentRuleVersions(rules=identifiers)}
     if rule_version_ids:
         return {"rule_versions": EvaluateRulesFromRuleVersions(rule_version_ids=rule_version_ids)}
@@ -116,6 +110,34 @@ def _saved_rule_source(
             )
         }
     return {}
+
+
+def _saved_rule_preview_sources(rules: Sequence[Rule | str]) -> list[dict[str, Any]]:
+    """Build separate requests for current rule IDs and loaded versions."""
+    rule_ids: list[str] = []
+    versions: dict[str, str] = {}
+    sources = []
+    for rule in rules:
+        rule_id = rule._id_or_error if isinstance(rule, Rule) else rule
+        if not isinstance(rule_id, str) or not rule_id.strip():
+            raise ValueError("Rule IDs must be non-empty strings.")
+        version = rule.rule_version if isinstance(rule, Rule) else None
+        if not version or not version.rule_version_id:
+            rule_ids.append(rule_id)
+            continue
+
+        # The evaluator keys assets by rule ID. Keep versions of the same
+        # rule separate so one version cannot overwrite the other's assets.
+        if rule_id in versions:
+            sources.append(_saved_rule_source(rule_version_ids=list(versions.values())))
+            versions.clear()
+        versions[rule_id] = version.rule_version_id
+
+    if rule_ids:
+        sources.append(_saved_rule_source(rule_ids=rule_ids))
+    if versions:
+        sources.append(_saved_rule_source(rule_version_ids=list(versions.values())))
+    return sources
 
 
 class RulesLowLevelClient(LowLevelClientBase, WithGrpcClient):
@@ -715,38 +737,44 @@ class RulesLowLevelClient(LowLevelClientBase, WithGrpcClient):
         self,
         *,
         run_id: str,
-        rule_ids: Sequence[str] | None = None,
-        rule_client_keys: Sequence[str] | None = None,
-        rule_version_ids: Sequence[str] | None = None,
+        rules: Sequence[Rule | str] | None = None,
         report_template_id: str | None = None,
         rule_configs: Sequence[RuleCreate] | None = None,
         start_time: datetime | str | int | float | None = None,
         end_time: datetime | str | int | float | None = None,
         organization_id: str | None = None,
     ) -> RulePreviewResult:
-        """Dry-run a single rule source against a run without creating rules or a report."""
+        """Preview rules against a run without creating rules or a report."""
         if not isinstance(run_id, str) or not run_id.strip():
             raise ValueError("A run is required for rule preview.")
-        sources = (rule_ids, rule_client_keys, rule_version_ids, report_template_id, rule_configs)
-        if count_non_none(*sources) != 1:
-            raise ValueError(
-                "Provide exactly one of rules, rule_client_keys, rule_versions, "
-                "report_template, or rule_configs."
-            )
-        if not any(sources):
+        if count_non_none(rules, rule_configs, report_template_id) != 1:
+            raise ValueError("Provide exactly one of rules, rule_configs, or report_template.")
+        if not (rules or report_template_id or rule_configs):
             raise ValueError("The rule selection cannot be empty.")
-        identifiers = rule_ids or rule_client_keys or rule_version_ids or ()
-        if report_template_id is not None:
-            identifiers = (report_template_id,)
-        if any(not isinstance(value, str) or not value.strip() for value in identifiers):
-            raise ValueError("IDs and client keys must be non-empty strings.")
 
-        kwargs = _saved_rule_source(
-            rule_ids=rule_ids,
-            rule_client_keys=rule_client_keys,
-            rule_version_ids=rule_version_ids,
-            report_template_id=report_template_id,
-        )
+        if rules:
+            sources = _saved_rule_preview_sources(rules)
+        elif report_template_id:
+            if not isinstance(report_template_id, str) or not report_template_id.strip():
+                raise ValueError("The report template ID must be a non-empty string.")
+            sources = [_saved_rule_source(report_template_id=report_template_id)]
+        else:
+            configs = []
+            for draft in rule_configs or ():
+                if not draft.asset_ids and not draft.asset_tag_ids:
+                    raise ValueError(
+                        f"Draft rule {draft.name!r} requires asset_ids or asset_tag_ids for preview."
+                    )
+                configs.append(self._update_rule_request_from_create(draft))
+
+            # The evaluator indexes assets by rule ID. Drafts share an empty ID, so
+            # batch only consecutive drafts with the same asset and tag selection.
+            sources = [
+                {"rule_configs": EvaluateRulesFromRuleConfigs(configs=batch)}
+                for _, batch in groupby(configs, key=lambda config: config.asset_configuration)
+            ]
+
+        kwargs: dict[str, Any] = {"organization_id": organization_id or ""}
         run = ResourceIdentifier(id=run_id)
         if start_time is not None or end_time is not None:
             kwargs["run_time_range"] = RunTimeRange(
@@ -756,24 +784,13 @@ class RulesLowLevelClient(LowLevelClientBase, WithGrpcClient):
             )
         else:
             kwargs["run"] = run
-        kwargs["organization_id"] = organization_id or ""
-
         stub = self._grpc_client.get_stub(RuleEvaluationServiceStub)
-        if not rule_configs:
-            response = await stub.EvaluateRulesPreview(EvaluateRulesPreviewRequest(**kwargs))
-            return RulePreviewResult._from_proto(response)
-
-        # The evaluator indexes assets by rule ID. Drafts share an empty ID, so
-        # batch only consecutive drafts with the same asset and tag selection.
-        configs = [self._update_rule_request_from_create(config) for config in rule_configs]
-        combined = RulePreviewResult(created_annotation_count=0, dry_run_annotations=[])
-        for _, batch in groupby(configs, key=lambda config: config.asset_configuration):
-            request = EvaluateRulesPreviewRequest(
-                rule_configs=EvaluateRulesFromRuleConfigs(configs=batch), **kwargs
-            )
+        combined = RulePreviewResult(annotation_count=0, annotations=[])
+        for source in sources:
+            request = EvaluateRulesPreviewRequest(**source, **kwargs)
             result = RulePreviewResult._from_proto(await stub.EvaluateRulesPreview(request))
-            combined.created_annotation_count += result.created_annotation_count
-            combined.dry_run_annotations.extend(result.dry_run_annotations)
+            combined.annotation_count += result.annotation_count
+            combined.annotations.extend(result.annotations)
         return combined
 
     async def get_rule_version(self, rule_version_id: str) -> Rule:

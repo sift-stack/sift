@@ -3768,10 +3768,8 @@ class RulesAPI:
         self,
         *,
         run: Run | str,
-        rules: Sequence[Rule | str] | None = None,
+        rules: Rule | str | Sequence[Rule | str] | None = None,
         rule_configs: Sequence[RuleCreate | dict] | None = None,
-        rule_client_keys: Sequence[str] | None = None,
-        rule_versions: Sequence[RuleVersion | str] | None = None,
         report_template: ReportTemplate | str | None = None,
         start_time: datetime | str | int | float | None = None,
         end_time: datetime | str | int | float | None = None,
@@ -3786,29 +3784,33 @@ class RulesAPI:
 
         Args:
             run: Run or run ID to evaluate.
-            rules: Saved rules or rule IDs. Uses the current version of each rule.
+            rules: A saved Rule, a rule ID, or a sequence of either. A Rule uses
+                its loaded version. An ID uses the current version. Use
+                `get(client_key=...)` to look up a rule by client key or
+                `get_rule_version(...)` to preview a specific version.
             rule_configs: Unsaved RuleCreate objects or dictionaries as accepted by
-                `create`. Set `asset_ids` or `asset_tag_ids` to target assets in the run.
-                Drafts targeting different assets may require separate requests.
-            rule_client_keys: Client keys of saved rules.
-            rule_versions: Specific rule versions or rule version IDs.
+                `create`. Each draft must specify `asset_ids` or `asset_tag_ids`.
+                Drafts with different asset selections are sent as separate requests.
+                The client combines the results automatically.
             report_template: Report template or template ID selecting the rules.
             start_time: Start of the preview window. Defaults to the run start.
             end_time: End of the preview window. Defaults to the run end.
             organization_id: Organization ID for users in multiple organizations.
 
         Returns:
-            The predicted annotation count and the individual dry-run annotations.
+            The predicted annotation count and available annotation details.
 
         Raises:
-            ValueError: The run is missing, or the rule selection is empty or ambiguous.
+            ValueError: The run is missing, the rule selection is empty or ambiguous,
+                or a draft has no asset or tag selection.
 
         Examples:
             ```python
-            saved = client.rules.preview(run=run, rules=[rule])
+            rule = client.rules.get(client_key="high-temperature")
+            saved = client.rules.preview(run=run, rules=rule)
             preview = client.rules.preview(run=run, rule_configs=[draft])
-            for annotation in preview.dry_run_annotations:
-                print(annotation.name, annotation.start_time, annotation.end_time)
+            for annotation in preview.annotations:
+                print(annotation.rule_name, annotation.start_time, annotation.end_time)
             ```
         """
         ...

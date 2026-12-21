@@ -29,7 +29,7 @@ def preview_rpc(sift_client, monkeypatch):
 
 def test_preview_saved_rules(sift_client, preview_rpc):
     run = Run.model_construct(id_="run-1")
-    rule = Rule.model_construct(id_="rule-1")
+    rule = Rule.model_construct(id_="rule-1", rule_version=None)
     result = sift_client.rules.preview(run=run, rules=[rule, "rule-2"], organization_id="org")
 
     assert isinstance(result, RulePreviewResult)
@@ -40,22 +40,63 @@ def test_preview_saved_rules(sift_client, preview_rpc):
     assert list(request.rules.rules.ids.ids) == ["rule-1", "rule-2"]
 
 
+def _loaded_rule(rule_id, version_id):
+    version = RuleVersion.model_construct(rule_version_id=version_id, rule_id=rule_id)
+    return Rule.model_construct(id_=rule_id, rule_version=version, current_version_id="v2")
+
+
 @pytest.mark.asyncio
-async def test_preview_saved_sources(sift_client, preview_rpc):
-    preview = sift_client.async_.rules.preview
-    version = RuleVersion.model_construct(rule_version_id="v1", rule_id="rule-1")
-    await preview(run="run-1", rule_versions=[version, "v2"])
-    assert list(preview_rpc.call_args.args[0].rule_versions.rule_version_ids) == ["v1", "v2"]
+async def test_preview_loaded_rule_uses_its_version(sift_client, preview_rpc):
+    await sift_client.async_.rules.preview(run="run-1", rules=_loaded_rule("rule-1", "v1"))
 
-    await preview(run="run-1", rule_client_keys=["key"])
-    assert list(preview_rpc.call_args.args[0].rules.rules.client_keys.client_keys) == ["key"]
+    preview_rpc.assert_awaited_once()
+    assert list(preview_rpc.call_args.args[0].rule_versions.rule_version_ids) == ["v1"]
 
-    await preview(run="run-1", report_template=ReportTemplate.model_construct(id_="t1"))
+
+def test_preview_separates_versions_of_the_same_rule(sift_client, preview_rpc):
+    sift_client.rules.preview(
+        run="run-1",
+        rules=[
+            _loaded_rule("rule-1", "v1"),
+            _loaded_rule("rule-2", "v3"),
+            _loaded_rule("rule-1", "v2"),
+        ],
+    )
+
+    requests = [call.args[0] for call in preview_rpc.await_args_list]
+    assert [list(req.rule_versions.rule_version_ids) for req in requests] == [["v1", "v3"], ["v2"]]
+
+
+def test_preview_single_rule_id(sift_client, preview_rpc):
+    sift_client.rules.preview(run="run-1", rules="rule-1")
+    assert list(preview_rpc.call_args.args[0].rules.rules.ids.ids) == ["rule-1"]
+
+
+def test_preview_mixed_rule_ids_and_loaded_versions(sift_client, preview_rpc):
+    rule = _loaded_rule("rule-1", "v1")
+    preview_rpc.side_effect = [
+        EvaluateRulesPreviewResponse(created_annotation_count=3),
+        EvaluateRulesPreviewResponse(
+            created_annotation_count=1, dry_run_annotations=[DryRunAnnotationProto(name="Hot")]
+        ),
+    ]
+    result = sift_client.rules.preview(run="run-1", rules=["rule-2", rule])
+
+    current, loaded = [call.args[0] for call in preview_rpc.await_args_list]
+    assert list(current.rules.rules.ids.ids) == ["rule-2"]
+    assert list(loaded.rule_versions.rule_version_ids) == ["v1"]
+    assert result.annotation_count == 4
+    assert [a.rule_name for a in result.annotations] == ["Hot"]
+
+
+def test_preview_report_template(sift_client, preview_rpc):
+    sift_client.rules.preview(run="run-1", report_template=ReportTemplate.model_construct(id_="t1"))
     assert preview_rpc.call_args.args[0].report_template.report_template.id == "t1"
 
 
-def test_preview_drafts_groups_by_asset_selection(sift_client, preview_rpc):
-    draft = RuleCreate(
+@pytest.fixture
+def draft():
+    return RuleCreate(
         name="Hot",
         description="Check temperature",
         expression="$1 > 90",
@@ -63,6 +104,9 @@ def test_preview_drafts_groups_by_asset_selection(sift_client, preview_rpc):
         asset_ids=["a1"],
         action=RuleAction.annotation(RuleAnnotationType.DATA_REVIEW, tags=[]),
     )
+
+
+def test_preview_drafts_groups_by_asset_selection(sift_client, preview_rpc, draft):
     cold = dict(draft.model_dump(), name="Cold", expression="$1 < 5")
     other = dict(draft.model_dump(), name="Other", asset_ids=["a2"])
     preview_rpc.side_effect = [
@@ -91,8 +135,26 @@ def test_preview_drafts_groups_by_asset_selection(sift_client, preview_rpc):
     for request in requests:
         assert request.run_time_range.run.id == "run-1"
         assert request.run_time_range.HasField("end_time")
-    assert result.created_annotation_count == 3
-    assert [a.name for a in result.dry_run_annotations] == ["Hot", "Cold", "Other"]
+    assert result.annotation_count == 3
+    assert [a.rule_name for a in result.annotations] == ["Hot", "Cold", "Other"]
+
+
+def test_preview_draft_with_only_asset_tags(sift_client, preview_rpc, draft):
+    tagged = draft.model_copy(update={"asset_ids": None, "asset_tag_ids": ["tag-1"]})
+    sift_client.rules.preview(run="run-1", rule_configs=[tagged])
+
+    (config,) = preview_rpc.call_args.args[0].rule_configs.configs
+    assert list(config.asset_configuration.tag_ids) == ["tag-1"]
+
+
+@pytest.mark.parametrize("selection", [None, []])
+def test_preview_validates_all_drafts_before_sending(sift_client, preview_rpc, draft, selection):
+    unscoped = draft.model_copy(
+        update={"name": "Unscoped", "asset_ids": selection, "asset_tag_ids": selection}
+    )
+    with pytest.raises(ValueError, match="Unscoped.*asset_ids or asset_tag_ids"):
+        sift_client.rules.preview(run="run-1", rule_configs=[draft, unscoped])
+    preview_rpc.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -101,9 +163,9 @@ def test_preview_drafts_groups_by_asset_selection(sift_client, preview_rpc):
         ({}, "exactly one"),
         ({"rules": []}, "empty"),
         ({"rules": [""]}, "non-empty"),
-        ({"rules": "rule-1"}, "sequence"),
-        ({"rule_client_keys": []}, "empty"),
-        ({"rule_versions": []}, "empty"),
+        ({"rules": " "}, "non-empty"),
+        ({"rules": [123]}, "non-empty"),
+        ({"rule_configs": "draft"}, "sequence"),
         ({"report_template": ""}, "empty"),
         ({"report_template": " "}, "non-empty"),
         ({"rule_configs": []}, "empty"),
