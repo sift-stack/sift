@@ -261,9 +261,7 @@ class ChannelsAPIAsync(ResourceBase):
     async def get_data(
         self,
         *,
-        channels: list[Channel] | None = None,
-        calculated_channels: Sequence[CalculatedChannel | CalculatedChannelCreate | dict]
-        | None = None,
+        channels: Sequence[Channel | CalculatedChannel | CalculatedChannelCreate | dict],
         run: Run | str | None = None,
         start_time: pd.Timestamp | datetime | None = None,
         end_time: pd.Timestamp | datetime | None = None,
@@ -279,11 +277,11 @@ class ChannelsAPIAsync(ResourceBase):
         If several assets or runs match, narrow the selection before reading.
 
         Args:
-            channels: Ingested channels to read.
-            calculated_channels: Saved CalculatedChannel objects or unsaved
-                CalculatedChannelCreate objects or dictionaries. Reference inputs
-                by channel name. Drafts default to the assets in the run. Without
-                a run, specify the draft's asset_ids or tag_ids.
+            channels: Any mix of ingested Channel objects, saved CalculatedChannel
+                objects, and unsaved CalculatedChannelCreate objects or dictionaries.
+                Reference inputs in draft expressions by channel name. Drafts default
+                to the assets in the run. Without a run, specify the draft's
+                asset_ids or tag_ids.
             run: The Run or run_id to get data for.
             start_time: The start time to get data for, inclusive. Pass a
                 ``pd.Timestamp`` to bound the query at nanosecond
@@ -311,21 +309,27 @@ class ChannelsAPIAsync(ResourceBase):
                     ChannelReference(channel_reference="$1", channel_identifier=voltage.name)
                 ],
             )
-            data = client.channels.get_data(
-                run=run, channels=[voltage], calculated_channels=[draft]
-            )
+            data = client.channels.get_data(run=run, channels=[voltage, draft])
             ```
         """
-        if channels is None and not calculated_channels:
-            raise ValueError("Provide channels or calculated_channels.")
-        channels = channels or []
-        calculations: list[CalculatedChannel | CalculatedChannelCreate] = [
-            cc if isinstance(cc, CalculatedChannel) else CalculatedChannelCreate.model_validate(cc)
-            for cc in calculated_channels or ()
-        ]
+        ingested: list[Channel] = []
+        calculations: list[CalculatedChannel | CalculatedChannelCreate] = []
+        for channel in channels:
+            if isinstance(channel, Channel):
+                ingested.append(channel)
+            elif isinstance(channel, (CalculatedChannel, CalculatedChannelCreate)):
+                calculations.append(channel)
+            elif isinstance(channel, dict):
+                calculations.append(CalculatedChannelCreate.model_validate(channel))
+            else:
+                raise TypeError(
+                    "Expected a Channel, CalculatedChannel, CalculatedChannelCreate, "
+                    f"or draft dictionary, got {type(channel).__name__}."
+                )
+
         if calculations:
-            names = {ch.name for ch in channels}
-            for ch in channels:
+            names = {ch.name for ch in ingested}
+            for ch in ingested:
                 names.update(f"{ch.name}.{el.name}" for el in ch.bit_field_elements)
             for cc in calculations:
                 if not cc.name.strip() or cc.name in names:
@@ -339,7 +343,7 @@ class ChannelsAPIAsync(ResourceBase):
         # An empty run ID combines runs for calculated queries only. Omit it for both.
         run_id = run._id_or_error if isinstance(run, Run) else run or None
         return await self._data_low_level_client.get_channel_data(  # type: ignore
-            channels=channels,
+            channels=ingested,
             calculated_channels=calculations,
             run_id=run_id,
             start_time=start_time,
@@ -353,9 +357,7 @@ class ChannelsAPIAsync(ResourceBase):
     async def get_data_as_arrow(
         self,
         *,
-        channels: list[Channel] | None = None,
-        calculated_channels: Sequence[CalculatedChannel | CalculatedChannelCreate | dict]
-        | None = None,
+        channels: Sequence[Channel | CalculatedChannel | CalculatedChannelCreate | dict],
         run: Run | str | None = None,
         start_time: pd.Timestamp | datetime | None = None,
         end_time: pd.Timestamp | datetime | None = None,
@@ -369,7 +371,6 @@ class ChannelsAPIAsync(ResourceBase):
 
         data = await self.get_data(
             channels=channels,
-            calculated_channels=calculated_channels,
             run=run,
             start_time=start_time,
             end_time=end_time,

@@ -1011,7 +1011,9 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
             channel_name = metadata.channel.channel_id
             calculated_runs.add(metadata.run.run_id)
             if len(calculated_runs) > 1:
-                raise ValueError(f"Multiple runs match {channel_name!r}. Specify a run.")
+                raise ValueError(
+                    f"Multiple runs match {channel_name!r}. Pass run=run_id to read a single run."
+                )
         ret_data = {}
 
         components = (

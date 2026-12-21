@@ -1394,9 +1394,7 @@ class ChannelsAPI:
     def get_data(
         self,
         *,
-        channels: list[Channel] | None = None,
-        calculated_channels: Sequence[CalculatedChannel | CalculatedChannelCreate | dict]
-        | None = None,
+        channels: Sequence[Channel | CalculatedChannel | CalculatedChannelCreate | dict],
         run: Run | str | None = None,
         start_time: pd.Timestamp | datetime | None = None,
         end_time: pd.Timestamp | datetime | None = None,
@@ -1412,11 +1410,11 @@ class ChannelsAPI:
         If several assets or runs match, narrow the selection before reading.
 
         Args:
-            channels: Ingested channels to read.
-            calculated_channels: Saved CalculatedChannel objects or unsaved
-                CalculatedChannelCreate objects or dictionaries. Reference inputs
-                by channel name. Drafts default to the assets in the run. Without
-                a run, specify the draft's asset_ids or tag_ids.
+            channels: Any mix of ingested Channel objects, saved CalculatedChannel
+                objects, and unsaved CalculatedChannelCreate objects or dictionaries.
+                Reference inputs in draft expressions by channel name. Drafts default
+                to the assets in the run. Without a run, specify the draft's
+                asset_ids or tag_ids.
             run: The Run or run_id to get data for.
             start_time: The start time to get data for, inclusive. Pass a
                 ``pd.Timestamp`` to bound the query at nanosecond
@@ -1444,9 +1442,7 @@ class ChannelsAPI:
                     ChannelReference(channel_reference="$1", channel_identifier=voltage.name)
                 ],
             )
-            data = client.channels.get_data(
-                run=run, channels=[voltage], calculated_channels=[draft]
-            )
+            data = client.channels.get_data(run=run, channels=[voltage, draft])
             ```
         """
         ...
@@ -1454,9 +1450,7 @@ class ChannelsAPI:
     def get_data_as_arrow(
         self,
         *,
-        channels: list[Channel] | None = None,
-        calculated_channels: Sequence[CalculatedChannel | CalculatedChannelCreate | dict]
-        | None = None,
+        channels: Sequence[Channel | CalculatedChannel | CalculatedChannelCreate | dict],
         run: Run | str | None = None,
         start_time: pd.Timestamp | datetime | None = None,
         end_time: pd.Timestamp | datetime | None = None,
