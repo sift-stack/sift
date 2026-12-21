@@ -31,6 +31,17 @@ def _draft(name="double", expression="$1 * 2"):
     )
 
 
+def _saved(name="double", expression="$1 * 2"):
+    draft = _draft(name, expression).to_proto()
+    return cc.CalculatedChannel(
+        calculated_channel_id=f"{name}-id",
+        version_id=f"{name}-v1",
+        version=1,
+        name=name,
+        calculated_channel_configuration=draft.calculated_channel_configuration,
+    )
+
+
 def _resolved(expression="$1 * 2"):
     result = cc.ResolveCalculatedChannelResponse()
     request = result.resolved.add(asset_id="asset").expression_request
@@ -86,13 +97,7 @@ async def test_ingested_read_skips_calculation_resolution(reader, voltage):
 
 async def test_mixed_read_paginates_saved_calculation_and_only_caches_raw(reader, voltage):
     api, stub = reader
-    saved = CalculatedChannel._from_proto(
-        cc.CalculatedChannel(
-            calculated_channel_id="saved-id",
-            name="double",
-            calculated_channel_configuration=_draft().to_proto().calculated_channel_configuration,
-        )
-    )
+    saved = CalculatedChannel._from_proto(_saved())
 
     def get_data(request):
         (query,) = request.queries
@@ -119,6 +124,53 @@ async def test_mixed_read_paginates_saved_calculation_and_only_caches_raw(reader
         assert frames["voltage"]["voltage"].tolist() == [3]
         assert frames["double"]["double"].tolist() == [6, 8]
     assert stub.GetData.await_count == 5  # One raw fetch plus two calculated pages per read.
+    stub.GetCalculatedChannelVersions.assert_not_called()
+
+
+async def test_deserialized_channels_use_their_saved_versions(reader):
+    api, stub = reader
+    double, offset = _saved(), _saved("offset", "$1 + 1")
+    double.function_dependencies.add(user_defined_function_version_id="function-v1")
+    channels = [
+        CalculatedChannel.model_validate_json(
+            CalculatedChannel._from_proto(proto).model_dump_json()
+        )
+        for proto in (double, offset)
+    ]
+    stub.GetCalculatedChannelVersions.return_value = cc.GetCalculatedChannelVersionsResponse(
+        calculated_channels=[offset, double]
+    )
+    stub.BatchResolveCalculatedChannels.return_value = cc.BatchResolveCalculatedChannelsResponse(
+        responses=[_resolved(), _resolved("$1 + 1")]
+    )
+    stub.GetData.return_value = GetDataResponse()
+
+    await api.get_data(channels=channels)
+
+    stub.GetCalculatedChannelVersions.assert_awaited_once_with(
+        cc.GetCalculatedChannelVersionsRequest(
+            calculated_channel_version_ids=["double-v1", "offset-v1"]
+        )
+    )
+    requests = stub.BatchResolveCalculatedChannels.call_args.args[0].requests
+    assert [r.calculated_channel_configuration for r in requests] == [
+        double.calculated_channel_configuration,
+        offset.calculated_channel_configuration,
+    ]
+    queries = [call.args[0].queries[0].calculated_channel for call in stub.GetData.call_args_list]
+    expressions = {q.channel_key: q.expression for q in queries}
+    assert expressions["double"].function_dependencies == double.function_dependencies
+    assert not expressions["offset"].function_dependencies
+
+
+async def test_missing_saved_version_does_not_fall_back_to_latest(reader):
+    api, stub = reader
+    saved = CalculatedChannel._from_proto(_saved()).model_copy(update={"proto": None})
+    stub.GetCalculatedChannelVersions.return_value = cc.GetCalculatedChannelVersionsResponse()
+    with pytest.raises(ValueError, match="double-v1"):
+        await api.get_data(channels=[saved])
+    stub.BatchResolveCalculatedChannels.assert_not_called()
+    stub.GetData.assert_not_called()
 
 
 async def test_draft_and_dict_return_distinct_arrow_tables(reader):
@@ -151,6 +203,24 @@ async def test_run_scopes_a_draft_without_mutating_it(reader):
     assert request.run.id == "run"
     assert request.calculated_channel_configuration.asset_configuration.all_assets
     assert draft.all_assets is None
+
+
+async def test_draft_with_metadata_can_be_read_twice_then_saved(reader):
+    api, stub = reader
+    draft = _draft()
+    draft.metadata = {"source": "bench"}
+    stub.GetData.return_value = _page("double", 6)
+    stub.CreateCalculatedChannel.return_value = cc.CreateCalculatedChannelResponse(
+        calculated_channel=_saved()
+    )
+
+    for _ in range(2):
+        frames = await api.get_data(channels=[draft])
+        assert frames["double"]["double"].tolist() == [6]
+    await api.client.async_.calculated_channels.create(draft)
+    (metadata,) = stub.CreateCalculatedChannel.call_args.args[0].metadata
+    assert metadata.key.name == "source"
+    assert metadata.string_value == "bench"
 
 
 async def test_unresolved_calculation_reports_name_and_reason(reader):

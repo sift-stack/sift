@@ -10,6 +10,8 @@ from sift.calculated_channels.v2.calculated_channels_pb2 import (
     CreateCalculatedChannelResponse,
     GetCalculatedChannelRequest,
     GetCalculatedChannelResponse,
+    GetCalculatedChannelVersionsRequest,
+    GetCalculatedChannelVersionsResponse,
     ListCalculatedChannelsRequest,
     ListCalculatedChannelsResponse,
     ListCalculatedChannelVersionsRequest,
@@ -54,6 +56,27 @@ class CalculatedChannelsLowLevelClient(LowLevelClientBase, WithGrpcClient):
         run_id: str | None,
     ) -> dict[str, ExpressionRequest]:
         """Resolve each named calculation to one concrete expression for GetData."""
+        stub = self._grpc_client.get_stub(CalculatedChannelServiceStub)
+        # Serialized channels omit the proto, including its pinned function versions.
+        missing_versions = {
+            i: ch.version_id
+            for i, ch in enumerate(channels)
+            if isinstance(ch, CalculatedChannel) and ch.proto is None and ch.version_id
+        }
+        if missing_versions:
+            version_request = GetCalculatedChannelVersionsRequest(
+                calculated_channel_version_ids=missing_versions.values()
+            )
+            versions: GetCalculatedChannelVersionsResponse = (
+                await stub.GetCalculatedChannelVersions(version_request)
+            )
+            by_id = {v.version_id: v for v in versions.calculated_channels}
+            channels = channels.copy()
+            for i, version_id in missing_versions.items():
+                if version_id not in by_id:
+                    raise ValueError(f"Could not load calculated channel version {version_id!r}.")
+                channels[i] = channels[i].model_copy(update={"proto": by_id[version_id]})
+
         request = BatchResolveCalculatedChannelsRequest()
         for channel in channels:
             item = request.requests.add(run=ResourceIdentifier(id=run_id) if run_id else None)
@@ -66,17 +89,18 @@ class CalculatedChannelsLowLevelClient(LowLevelClientBase, WithGrpcClient):
             else:
                 if not channel.expression:
                     raise ValueError(f"Calculated channel {channel.name!r} needs an expression.")
-                if channel.asset_ids or channel.tag_ids:
-                    # Setting even all_assets=False would clear the selection oneof.
-                    channel = channel.model_copy(update={"all_assets": None})
-                elif run_id:
-                    channel = channel.model_copy(update={"all_assets": True})
-                else:
+                has_selection = bool(channel.asset_ids or channel.tag_ids)
+                if not has_selection and not run_id:
                     raise ValueError(f"Provide a run or asset selection for {channel.name!r}.")
-                config = channel.to_proto().calculated_channel_configuration
+                # to_proto() tracks conversion state. Keep it private to this read.
+                # Setting even all_assets=False would clear the selection oneof.
+                draft = channel.model_copy(
+                    deep=True,
+                    update={"all_assets": None if has_selection else True, "metadata": None},
+                )
+                config = draft.to_proto().calculated_channel_configuration
             item.calculated_channel_configuration.CopyFrom(config)
 
-        stub = self._grpc_client.get_stub(CalculatedChannelServiceStub)
         response: BatchResolveCalculatedChannelsResponse = (
             await stub.BatchResolveCalculatedChannels(request)
         )
