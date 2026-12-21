@@ -205,8 +205,8 @@ pub struct AgentUpdateArgs {
     #[arg(long, conflicts_with = "remote")]
     pub local: bool,
 
-    /// Allow every action that the API key's Sift permissions allow. Hosted MCP
-    /// only; on the local server this is the same as `--allow-destructive`.
+    /// Allow every action that the API key's Sift permissions allow. On the
+    /// local server this is the same as `--allow-destructive`.
     #[arg(long, conflicts_with_all = ["read_only", "allow_create"])]
     pub allow_write: bool,
 

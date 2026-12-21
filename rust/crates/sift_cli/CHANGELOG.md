@@ -8,14 +8,12 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 ### What's New
 
 - `sift-cli mcp --remote` connects an MCP client to hosted Sift MCP with the
-  credentials of a `sift.toml` profile. The API key stays in `sift.toml` and is
-  not written to the client's config or environment, and a key rotated with
-  `sift-cli config update` takes effect at the next connection. Remote
-  connections are read-only unless you add `--allow-write`. Hosted MCP cannot
-  limit a connection to creates, so `--remote --allow-create` is rejected.
-  `sift-cli agent install --remote` and `sift-cli agent update --remote`
-  register every detected client this way, and `agent update --local` switches
-  them back.
+  credentials of a `sift.toml` profile, so the API key is not stored in the
+  client's config or environment. Remote connections are read-only unless you
+  add `--allow-write`; `--allow-create` is not supported because hosted MCP has
+  no create-only level. `sift-cli agent install --remote` and
+  `agent update --remote` register every detected client this way, and
+  `agent update --local` switches them back.
 
 ## [v0.9.3] - December 14, 2026
 

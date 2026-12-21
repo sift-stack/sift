@@ -5,7 +5,7 @@
 
 use std::{future::poll_fn, process::ExitCode, sync::Arc, task::Poll};
 
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::{Context as _, Result, anyhow, bail};
 use rmcp::{
     RoleClient, RoleServer,
     model::{ErrorData, JsonRpcMessage, ServerJsonRpcMessage},
@@ -19,8 +19,7 @@ use tokio::task::JoinSet;
 use crate::cli::McpArgs;
 use crate::cmd::{Context, version};
 
-/// Hosted MCP has one write level, so a create-only request is rejected:
-/// accepting it would also grant updates, archives, and restores.
+/// Error for a create-only request on hosted MCP, which has no create-only level.
 pub(crate) const NO_HOSTED_CREATE: &str = "Hosted Sift MCP cannot limit a connection to \
      creates. Use `--allow-write` to allow every action that the API key's permissions \
      allow, or remove `--allow-create` for read-only access.";
@@ -35,7 +34,10 @@ pub async fn run(ctx: Context, args: McpArgs) -> Result<ExitCode> {
         Ok(allow_write) => allow_write,
         Err(error) => return super::report_startup_error(error).await,
     };
-    let url = endpoint(&ctx.rest_uri, allow_write);
+    let url = match endpoint(&ctx.rest_uri, allow_write) {
+        Ok(url) => url,
+        Err(error) => return super::report_startup_error(error).await,
+    };
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         %url,
@@ -53,6 +55,8 @@ fn hosted_transport(
 ) -> Result<StreamableHttpClientTransport<reqwest::Client>> {
     let http = reqwest::Client::builder()
         .user_agent(version::USER_AGENT)
+        // A redirect would drop the read-only query and still send the API key.
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .context("failed to build the HTTP client for hosted Sift MCP")?;
     Ok(StreamableHttpClientTransport::with_client(
@@ -61,7 +65,8 @@ fn hosted_transport(
     ))
 }
 
-/// Whether the hosted connection may change data.
+/// Whether the hosted connection may change data. Fails on `--allow-create`
+/// without `--allow-destructive`.
 fn allow_write(args: &McpArgs) -> Result<bool> {
     if args.allow_create && !args.allow_destructive {
         return Err(anyhow!(NO_HOSTED_CREATE));
@@ -69,18 +74,26 @@ fn allow_write(args: &McpArgs) -> Result<bool> {
     Ok(args.allow_write || args.allow_destructive)
 }
 
-fn endpoint(rest_uri: &str, allow_write: bool) -> String {
-    let base = format!("{}/mcp", rest_uri.trim_end_matches('/'));
-    if allow_write {
-        base
-    } else {
-        format!("{base}?read-only=true")
+/// The hosted MCP URL under `rest_uri`. Fails when `rest_uri` is not a URL or
+/// has a query or fragment, which would hide the read-only query.
+fn endpoint(rest_uri: &str, allow_write: bool) -> Result<String> {
+    let mut url = reqwest::Url::parse(rest_uri)
+        .with_context(|| format!("the profile's rest_uri `{rest_uri}` is not a valid URL"))?;
+    if url.query().is_some() || url.fragment().is_some() {
+        bail!("the profile's rest_uri `{rest_uri}` must not have a query or fragment");
     }
+    url.path_segments_mut()
+        .map_err(|()| anyhow!("the profile's rest_uri `{rest_uri}` is not an HTTP URL"))?
+        .pop_if_empty()
+        .push("mcp");
+    if !allow_write {
+        url.set_query(Some("read-only=true"));
+    }
+    Ok(url.into())
 }
 
 /// Pipes messages between the local client and the hosted server until either
-/// side closes. A request that cannot be delivered gets an error response, so
-/// the client reports the cause and does not wait forever.
+/// side closes. A request that cannot be delivered gets a JSON-RPC error reply.
 async fn forward<L, R>(mut local: L, mut remote: R, url: &str) -> Result<()>
 where
     L: Transport<RoleServer>,

@@ -12,7 +12,7 @@ use std::{
     process::ExitCode,
 };
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use crossterm::style::{StyledContent, Stylize};
 use semver::Version;
 
@@ -50,8 +50,8 @@ impl AccessMode {
         }
     }
 
-    /// Hosted MCP's write level is `Destructive`, written as `--allow-write`.
-    /// It has no create-only level.
+    /// Rejects `Create` on hosted MCP, which has no create-only level. Hosted
+    /// write access is `Destructive`, written as `--allow-write`.
     fn check_connection(self, remote: bool) -> Result<Self> {
         if remote && self == Self::Create {
             return Err(anyhow!(crate::cmd::mcp::remote::NO_HOSTED_CREATE));
@@ -313,6 +313,7 @@ pub async fn update(profile: Option<String>, args: AgentUpdateArgs) -> Result<Ex
     } else {
         None
     };
+    let explicit_access = requested_access.is_some();
     let requested_profile = if args.default_profile {
         Some(Profile::Default)
     } else {
@@ -376,6 +377,12 @@ pub async fn update(profile: Option<String>, args: AgentUpdateArgs) -> Result<Ex
         Inference::Resolved(remote) => remote,
         Inference::Mixed => unreachable!("mixed connections were handled above"),
     });
+    if remote && access == AccessMode::Create && !explicit_access {
+        bail!(
+            "Detected MCP clients allow creates only, which hosted Sift MCP does not support. \
+             Add `--read-only` or `--allow-write`."
+        );
+    }
     let access = access.check_connection(remote)?;
     let registration = Registration::new(access, profile)
         .with_update_check_disabled(disable_update_check)
@@ -567,12 +574,22 @@ pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
     let needs_app_uri = registrations
         .iter()
         .any(|registration| !registration.remote);
-    if needs_app_uri
-        && !mixed_profiles
+    if !mixed_profiles
         && !unexpected_profile
         && let Some(profile) = profiles.first()
     {
         match profile_config::inspect_app_uri(profile.config_name()) {
+            Ok(_) if !needs_app_uri => {
+                println!("{} {} found.", ok_status(), profile.label());
+            }
+            Err(error) if !needs_app_uri => {
+                println!(
+                    "{} Could not read {}: {error}",
+                    error_status(),
+                    profile.label()
+                );
+                unhealthy = true;
+            }
             Ok(AppUriState::Configured(app_uri)) => {
                 println!("{} {} app_uri: {app_uri}", ok_status(), profile.label());
             }

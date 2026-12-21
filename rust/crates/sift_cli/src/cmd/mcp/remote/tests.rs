@@ -31,13 +31,28 @@ fn parse(args: &[&str]) -> Result<McpArgs, clap::Error> {
 #[test]
 fn endpoint_is_read_only_unless_writes_are_allowed() {
     assert_eq!(
-        endpoint("https://api.test.local/", false),
+        endpoint("https://api.test.local/", false).unwrap(),
         "https://api.test.local/mcp?read-only=true"
     );
     assert_eq!(
-        endpoint("https://api.test.local", true),
+        endpoint("https://api.test.local", true).unwrap(),
         "https://api.test.local/mcp"
     );
+    assert_eq!(
+        endpoint("https://api.test.local/sift/", false).unwrap(),
+        "https://api.test.local/sift/mcp?read-only=true"
+    );
+}
+
+#[test]
+fn endpoint_rejects_a_rest_uri_that_would_hide_the_read_only_query() {
+    for rest_uri in [
+        "https://api.test.local/mcp#fragment",
+        "https://api.test.local?mode=x",
+        "api.test.local",
+    ] {
+        assert!(endpoint(rest_uri, false).is_err(), "{rest_uri}");
+    }
 }
 
 #[test]
@@ -138,7 +153,7 @@ fn initialize(id: u64) -> Value {
 #[tokio::test]
 async fn forwards_requests_with_the_profile_key() {
     let (base, seen) = hosted_server().await;
-    let (client, task) = start(endpoint(&base, false));
+    let (client, task) = start(endpoint(&base, false).unwrap());
     let (read, mut write) = tokio::io::split(client);
     let mut reader = BufReader::new(read);
 
@@ -192,4 +207,34 @@ async fn unreachable_server_answers_initialize_with_an_error() {
     assert!(message.contains(&url), "{message}");
     assert!(message.contains("hosted MCP is enabled"), "{message}");
     task.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn redirects_are_not_followed() {
+    let seen = Seen::default();
+    let app = axum::Router::new()
+        .route(
+            "/mcp",
+            axum::routing::post(|| async { axum::response::Redirect::temporary("/mcp/") }),
+        )
+        .route(
+            "/mcp/",
+            axum::routing::post(|| async { axum::http::StatusCode::OK }),
+        )
+        .layer(middleware::from_fn_with_state(seen.clone(), record));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let (mut client, task) = start(endpoint(&format!("http://{address}"), false).unwrap());
+    send(&mut client, initialize(3)).await;
+    let (read, _write) = tokio::io::split(client);
+    let response = receive(&mut BufReader::new(read)).await;
+
+    assert_eq!(response["id"], 3, "{response}");
+    assert!(response["error"].is_object(), "{response}");
+    task.await.unwrap().unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1, "the redirect was followed");
+    assert_eq!(seen[0].0.as_deref(), Some("read-only=true"));
 }
