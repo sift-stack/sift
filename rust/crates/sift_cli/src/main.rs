@@ -95,6 +95,9 @@ fn run(clargs: cli::Args) -> Result<ExitCode> {
     let ctx = Context::new(clargs.profile.clone(), clargs.disable_tls)?;
 
     if let Cmd::Mcp(args) = cmd {
+        if args.remote {
+            return run_future_mt(cmd::mcp::remote::run(ctx, args));
+        }
         let app_uri = match ctx.require_app_uri(clargs.profile.as_deref()) {
             Ok(app_uri) => app_uri.to_string(),
             Err(error) => return run_future_mt(cmd::mcp::report_startup_error(error)),

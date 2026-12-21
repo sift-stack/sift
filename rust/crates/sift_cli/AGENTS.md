@@ -24,7 +24,7 @@ The skill is embedded at compile time, so rebuild `sift-cli` after changing it.
 Install and update operate on every detected supported client. They preflight
 all targets before writing and refuse to overwrite an unmanaged same-name skill
 or MCP entry. Doctor checks installed files, client configs, and Sift profiles.
-Doctor does not write files. It treats a missing required `app_uri` as an error.
+Doctor does not write files. It treats a missing `app_uri` as an error when a client uses the local server.
 It prints the config command. Uninstall removes only identifiable Sift content.
 Do not add a state file or version tracking.
 
@@ -40,6 +40,14 @@ configs. Update accepts `--allow-destructive` or `--read-only` to switch access,
 switch back to the default; each change applies to every detected client.
 Doctor reports both settings. Mixed modes or profiles are errors rather than
 values the CLI silently resolves.
+
+`mcp --remote` forwards stdio MCP traffic to hosted MCP at `<rest_uri>/mcp` and
+adds the profile's API key, so the key never appears in a client config. It
+connects with `?read-only=true` unless `--allow-write` or `--allow-destructive`
+is set. Hosted MCP has one write level, so `--remote --allow-create` is an
+error, never a silent upgrade. Install accepts `--remote`. Update accepts
+`--remote` or `--local` to switch every client; otherwise it preserves the
+discovered connection. Mixed local and hosted clients are an error.
 
 The `agent` command and `mcp` sidecar ship in every build. The prior `mcp`
 Cargo feature was removed in 0.4.0.

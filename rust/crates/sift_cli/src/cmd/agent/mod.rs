@@ -49,6 +49,15 @@ impl AccessMode {
             Self::Destructive => "destructive tools enabled",
         }
     }
+
+    /// Hosted MCP's write level is `Destructive`, written as `--allow-write`.
+    /// It has no create-only level.
+    fn check_connection(self, remote: bool) -> Result<Self> {
+        if remote && self == Self::Create {
+            return Err(anyhow!(crate::cmd::mcp::remote::NO_HOSTED_CREATE));
+        }
+        Ok(self)
+    }
 }
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
@@ -92,6 +101,7 @@ pub(super) struct Registration {
     access: AccessMode,
     profile: Profile,
     disable_update_check: bool,
+    remote: bool,
 }
 
 impl Registration {
@@ -100,6 +110,7 @@ impl Registration {
             access,
             profile,
             disable_update_check: false,
+            remote: false,
         }
     }
 
@@ -108,8 +119,16 @@ impl Registration {
         self
     }
 
+    fn with_remote(mut self, remote: bool) -> Self {
+        self.remote = remote;
+        self
+    }
+
     fn label(&self) -> String {
         let mut label = format!("{}, {}", self.access.label(), self.profile.label());
+        if self.remote {
+            label.push_str(", hosted MCP");
+        }
         if self.disable_update_check {
             label.push_str(", update check disabled");
         }
@@ -228,15 +247,17 @@ impl Environment {
 }
 
 pub async fn install(profile: Option<String>, args: AgentInstallArgs) -> Result<ExitCode> {
-    let access = if args.allow_destructive {
+    let access = if args.allow_destructive || args.allow_write {
         AccessMode::Destructive
     } else if args.allow_create {
         AccessMode::Create
     } else {
         AccessMode::ReadOnly
     };
+    let access = access.check_connection(args.remote)?;
     let registration = Registration::new(access, Profile::from_option(profile))
-        .with_update_check_disabled(args.disable_update_check);
+        .with_update_check_disabled(args.disable_update_check)
+        .with_remote(args.remote);
     let result = install_environment(
         &Environment::discover()?,
         "Installed",
@@ -283,7 +304,7 @@ pub async fn update(profile: Option<String>, args: AgentUpdateArgs) -> Result<Ex
 
     let environment = Environment::discover()?;
     let inference = infer_registration(&environment)?;
-    let requested_access = if args.allow_destructive {
+    let requested_access = if args.allow_destructive || args.allow_write {
         Some(AccessMode::Destructive)
     } else if args.allow_create {
         Some(AccessMode::Create)
@@ -304,14 +325,20 @@ pub async fn update(profile: Option<String>, args: AgentUpdateArgs) -> Result<Ex
     } else {
         None
     };
+    let requested_remote = if args.remote {
+        Some(true)
+    } else if args.local {
+        Some(false)
+    } else {
+        None
+    };
 
-    let unresolved_access =
-        requested_access.is_none() && matches!(&inference.access, AccessInference::Mixed);
-    let unresolved_profile =
-        requested_profile.is_none() && matches!(&inference.profile, ProfileInference::Mixed);
-    let unresolved_update_check = requested_update_check.is_none()
-        && matches!(&inference.update_check, UpdateCheckInference::Mixed);
-    if unresolved_access || unresolved_profile || unresolved_update_check {
+    let unresolved_access = requested_access.is_none() && inference.access.is_mixed();
+    let unresolved_profile = requested_profile.is_none() && inference.profile.is_mixed();
+    let unresolved_update_check =
+        requested_update_check.is_none() && inference.update_check.is_mixed();
+    let unresolved_remote = requested_remote.is_none() && inference.remote.is_mixed();
+    if unresolved_access || unresolved_profile || unresolved_update_check || unresolved_remote {
         println!("No changes were made because detected MCP clients are not configured uniformly.");
         if unresolved_access {
             println!(
@@ -326,24 +353,33 @@ pub async fn update(profile: Option<String>, args: AgentUpdateArgs) -> Result<Ex
                 "- Update checks are mixed. Choose `--enable-update-check` or `--disable-update-check`."
             );
         }
+        if unresolved_remote {
+            println!("- Local and hosted MCP are mixed. Choose `--local` or `--remote`.");
+        }
         return Ok(ExitCode::FAILURE);
     }
 
     let access = requested_access.unwrap_or_else(|| match inference.access {
-        AccessInference::Resolved(access) => access,
-        AccessInference::Mixed => unreachable!("mixed access was handled above"),
+        Inference::Resolved(access) => access,
+        Inference::Mixed => unreachable!("mixed access was handled above"),
     });
     let profile = requested_profile.unwrap_or_else(|| match inference.profile {
-        ProfileInference::Resolved(profile) => profile,
-        ProfileInference::Mixed => unreachable!("mixed profiles were handled above"),
+        Inference::Resolved(profile) => profile,
+        Inference::Mixed => unreachable!("mixed profiles were handled above"),
     });
     let disable_update_check =
         requested_update_check.unwrap_or_else(|| match inference.update_check {
-            UpdateCheckInference::Resolved(disabled) => disabled,
-            UpdateCheckInference::Mixed => unreachable!("mixed update checks were handled above"),
+            Inference::Resolved(disabled) => disabled,
+            Inference::Mixed => unreachable!("mixed update checks were handled above"),
         });
-    let registration =
-        Registration::new(access, profile).with_update_check_disabled(disable_update_check);
+    let remote = requested_remote.unwrap_or_else(|| match inference.remote {
+        Inference::Resolved(remote) => remote,
+        Inference::Mixed => unreachable!("mixed connections were handled above"),
+    });
+    let access = access.check_connection(remote)?;
+    let registration = Registration::new(access, profile)
+        .with_update_check_disabled(disable_update_check)
+        .with_remote(remote);
 
     install_environment(&environment, "Updated", &registration, None)
 }
@@ -475,19 +511,12 @@ pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
             }
         }
     }
-    let access_modes = registrations
-        .iter()
-        .map(|registration| registration.access)
-        .collect::<Vec<_>>();
+    let inference = RegistrationInference::from_registrations(&registrations);
     let profiles = registrations
         .iter()
         .map(|registration| registration.profile.clone())
         .collect::<Vec<_>>();
-    let update_checks = registrations
-        .iter()
-        .map(|registration| registration.disable_update_check)
-        .collect::<Vec<_>>();
-    let mixed_access = has_mixed_access_modes(&access_modes);
+    let mixed_access = inference.access.is_mixed();
     if mixed_access {
         println!(
             "{} Detected MCP clients use mixed access modes.",
@@ -495,7 +524,7 @@ pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
         );
         unhealthy = true;
     }
-    let mixed_profiles = has_mixed_profiles(&profiles);
+    let mixed_profiles = inference.profile.is_mixed();
     if mixed_profiles {
         println!(
             "{} Detected MCP clients use mixed profiles.",
@@ -503,10 +532,18 @@ pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
         );
         unhealthy = true;
     }
-    let mixed_update_checks = has_mixed_update_checks(&update_checks);
+    let mixed_update_checks = inference.update_check.is_mixed();
     if mixed_update_checks {
         println!(
             "{} Detected MCP clients use mixed update-check settings.",
+            error_status()
+        );
+        unhealthy = true;
+    }
+    let mixed_remotes = inference.remote.is_mixed();
+    if mixed_remotes {
+        println!(
+            "{} Detected MCP clients mix local and hosted MCP.",
             error_status()
         );
         unhealthy = true;
@@ -526,7 +563,12 @@ pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
     }
     let integration_unhealthy = unhealthy;
 
-    if !mixed_profiles
+    // Only the local server reads `app_uri`; `mcp --remote` does not need it.
+    let needs_app_uri = registrations
+        .iter()
+        .any(|registration| !registration.remote);
+    if needs_app_uri
+        && !mixed_profiles
         && !unexpected_profile
         && let Some(profile) = profiles.first()
     {
@@ -612,6 +654,12 @@ pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
                  `sift-cli agent update --disable-update-check`."
             );
         }
+        if mixed_remotes {
+            println!(
+                "Choose one explicitly with `sift-cli agent update --local` or \
+                 `sift-cli agent update --remote`."
+            );
+        }
         if unexpected_profile && !mixed_profiles {
             println!(
                 "Run `sift-cli agent update --profile {}` to switch every detected integration.",
@@ -625,6 +673,7 @@ pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
             && !mixed_access
             && !mixed_profiles
             && !mixed_update_checks
+            && !mixed_remotes
             && !unexpected_profile
         {
             println!(
@@ -636,6 +685,7 @@ pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
             && !mixed_access
             && !mixed_profiles
             && !mixed_update_checks
+            && !mixed_remotes
             && !unexpected_profile
         {
             println!("Run `sift-cli agent update` to repair the detected integrations.");
@@ -901,27 +951,48 @@ fn install_environment(
 }
 
 #[derive(Debug, Eq, PartialEq)]
-enum AccessInference {
-    Resolved(AccessMode),
+enum Inference<T> {
+    Resolved(T),
     Mixed,
 }
 
-#[derive(Debug, Eq, PartialEq)]
-enum ProfileInference {
-    Resolved(Profile),
-    Mixed,
+impl<T> Inference<T> {
+    fn is_mixed(&self) -> bool {
+        matches!(self, Self::Mixed)
+    }
 }
 
-#[derive(Debug, Eq, PartialEq)]
-enum UpdateCheckInference {
-    Resolved(bool),
-    Mixed,
+/// The one value every registration shares, or `default` when there are none.
+fn infer<T: Clone + PartialEq>(values: &[T], default: T) -> Inference<T> {
+    match values.first() {
+        Some(first) if values.iter().any(|value| value != first) => Inference::Mixed,
+        Some(first) => Inference::Resolved(first.clone()),
+        None => Inference::Resolved(default),
+    }
 }
 
 struct RegistrationInference {
-    access: AccessInference,
-    profile: ProfileInference,
-    update_check: UpdateCheckInference,
+    access: Inference<AccessMode>,
+    profile: Inference<Profile>,
+    update_check: Inference<bool>,
+    remote: Inference<bool>,
+}
+
+impl RegistrationInference {
+    fn from_registrations(registrations: &[Registration]) -> Self {
+        fn field<T>(registrations: &[Registration], get: impl Fn(&Registration) -> T) -> Vec<T> {
+            registrations.iter().map(get).collect()
+        }
+        Self {
+            access: infer(&field(registrations, |r| r.access), AccessMode::ReadOnly),
+            profile: infer(
+                &field(registrations, |r| r.profile.clone()),
+                Profile::Default,
+            ),
+            update_check: infer(&field(registrations, |r| r.disable_update_check), false),
+            remote: infer(&field(registrations, |r| r.remote), false),
+        }
+    }
 }
 
 fn infer_registration(environment: &Environment) -> Result<RegistrationInference> {
@@ -934,70 +1005,7 @@ fn infer_registration(environment: &Environment) -> Result<RegistrationInference
             _ => {}
         }
     }
-    let access_modes = registrations
-        .iter()
-        .map(|registration| registration.access)
-        .collect::<Vec<_>>();
-    let profiles = registrations
-        .iter()
-        .map(|registration| registration.profile.clone())
-        .collect::<Vec<_>>();
-    let update_checks = registrations
-        .iter()
-        .map(|registration| registration.disable_update_check)
-        .collect::<Vec<_>>();
-    Ok(RegistrationInference {
-        access: infer_access_modes(&access_modes),
-        profile: infer_profiles(&profiles),
-        update_check: infer_update_checks(&update_checks),
-    })
-}
-
-fn infer_access_modes(access_modes: &[AccessMode]) -> AccessInference {
-    if has_mixed_access_modes(access_modes) {
-        AccessInference::Mixed
-    } else {
-        AccessInference::Resolved(
-            access_modes
-                .first()
-                .copied()
-                .unwrap_or(AccessMode::ReadOnly),
-        )
-    }
-}
-
-fn has_mixed_access_modes(access_modes: &[AccessMode]) -> bool {
-    access_modes
-        .first()
-        .is_some_and(|first| access_modes.iter().any(|access| access != first))
-}
-
-fn infer_profiles(profiles: &[Profile]) -> ProfileInference {
-    if has_mixed_profiles(profiles) {
-        ProfileInference::Mixed
-    } else {
-        ProfileInference::Resolved(profiles.first().cloned().unwrap_or(Profile::Default))
-    }
-}
-
-fn has_mixed_profiles(profiles: &[Profile]) -> bool {
-    profiles
-        .first()
-        .is_some_and(|first| profiles.iter().any(|profile| profile != first))
-}
-
-fn infer_update_checks(disabled: &[bool]) -> UpdateCheckInference {
-    if has_mixed_update_checks(disabled) {
-        UpdateCheckInference::Mixed
-    } else {
-        UpdateCheckInference::Resolved(disabled.first().copied().unwrap_or(false))
-    }
-}
-
-fn has_mixed_update_checks(disabled: &[bool]) -> bool {
-    disabled
-        .first()
-        .is_some_and(|first| disabled.iter().any(|value| value != first))
+    Ok(RegistrationInference::from_registrations(&registrations))
 }
 
 async fn check_release() -> bool {

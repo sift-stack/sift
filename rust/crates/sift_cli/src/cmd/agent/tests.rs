@@ -5,10 +5,7 @@ use crossterm::style::Stylize;
 use serde_json::Value;
 use tempdir::TempDir;
 
-use super::{
-    AccessInference, AccessMode, Environment, Harness, Profile, ProfileInference, Registration,
-    UpdateCheckInference, config, skill,
-};
+use super::{AccessMode, Environment, Harness, Inference, Profile, Registration, config, skill};
 
 fn environment(harnesses: Vec<Harness>) -> (TempDir, Environment) {
     let directory = TempDir::new("sift-cli-agent-tests").unwrap();
@@ -729,54 +726,92 @@ fn destructive_install_updates_every_json_backed_client() {
 }
 
 #[test]
-fn update_access_inference_preserves_one_mode_and_rejects_mixed_modes() {
-    assert_eq!(
-        super::infer_access_modes(&[]),
-        AccessInference::Resolved(AccessMode::ReadOnly)
+fn remote_install_registers_hosted_mcp_for_every_json_backed_client() {
+    let directory = TempDir::new("sift-cli-agent-remote-install").unwrap();
+    let environment = Environment::for_test(
+        directory.path().to_path_buf(),
+        directory.path().join("bin/sift-cli"),
+        vec![Harness::Cursor, Harness::OpenCode],
     );
+
+    let registration = default_registration(AccessMode::Destructive).with_remote(true);
+    config::install(Harness::Cursor, &environment, &registration).unwrap();
+    config::install(Harness::OpenCode, &environment, &registration).unwrap();
+
+    let cursor: Value = serde_json::from_str(
+        &fs::read_to_string(directory.path().join(".cursor/mcp.json")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(
-        super::infer_access_modes(&[AccessMode::Destructive, AccessMode::Destructive]),
-        AccessInference::Resolved(AccessMode::Destructive)
+        cursor["mcpServers"]["sift"]["args"],
+        serde_json::json!(["mcp", "--remote", "--allow-write"])
     );
-    assert_eq!(
-        super::infer_access_modes(&[AccessMode::ReadOnly, AccessMode::Destructive]),
-        AccessInference::Mixed
-    );
+    for harness in [Harness::Cursor, Harness::OpenCode] {
+        assert_eq!(
+            config::inspect(harness, &environment).unwrap(),
+            config::State::Current(registration.clone())
+        );
+    }
 }
 
 #[test]
-fn update_profile_inference_preserves_one_profile_and_rejects_mixed_profiles() {
+fn hosted_mcp_rejects_create_only_access() {
     assert_eq!(
-        super::infer_profiles(&[]),
-        ProfileInference::Resolved(Profile::Default)
+        AccessMode::Destructive.check_connection(true).unwrap(),
+        AccessMode::Destructive
     );
     assert_eq!(
-        super::infer_profiles(&[
-            Profile::Named("localdev".to_string()),
-            Profile::Named("localdev".to_string()),
-        ]),
-        ProfileInference::Resolved(Profile::Named("localdev".to_string()))
+        AccessMode::Create.check_connection(false).unwrap(),
+        AccessMode::Create
     );
-    assert_eq!(
-        super::infer_profiles(&[Profile::Default, Profile::Named("localdev".to_string()),]),
-        ProfileInference::Mixed
-    );
+    let error = AccessMode::Create.check_connection(true).unwrap_err();
+    assert!(error.to_string().contains("--allow-write"), "{error}");
 }
 
 #[test]
-fn update_check_inference_preserves_one_mode_and_rejects_mixed_modes() {
+fn remote_install_and_update_flags_parse() {
+    let parse = |args: &[&str]| {
+        crate::cli::Args::try_parse_from(["sift-cli", "agent"].iter().chain(args)).is_ok()
+    };
+    assert!(parse(&["install", "--remote", "--allow-write"]));
+    assert!(!parse(&["install", "--allow-write"]));
+    assert!(parse(&["update", "--remote"]));
+    assert!(parse(&["update", "--local", "--allow-write"]));
+    assert!(!parse(&["update", "--remote", "--local"]));
+    assert!(!parse(&["update", "--allow-write", "--read-only"]));
+}
+
+#[test]
+fn update_inference_preserves_one_value_and_rejects_mixed_values() {
     assert_eq!(
-        super::infer_update_checks(&[]),
-        UpdateCheckInference::Resolved(false)
+        super::infer(&[], AccessMode::ReadOnly),
+        Inference::Resolved(AccessMode::ReadOnly)
     );
     assert_eq!(
-        super::infer_update_checks(&[true, true]),
-        UpdateCheckInference::Resolved(true)
+        super::infer(
+            &[AccessMode::Destructive, AccessMode::Destructive],
+            AccessMode::ReadOnly
+        ),
+        Inference::Resolved(AccessMode::Destructive)
     );
     assert_eq!(
-        super::infer_update_checks(&[false, true]),
-        UpdateCheckInference::Mixed
+        super::infer(
+            &[AccessMode::ReadOnly, AccessMode::Destructive],
+            AccessMode::ReadOnly
+        ),
+        Inference::Mixed
     );
+    assert_eq!(
+        super::infer(
+            &[
+                Profile::Named("localdev".to_string()),
+                Profile::Named("localdev".to_string())
+            ],
+            Profile::Default,
+        ),
+        Inference::Resolved(Profile::Named("localdev".to_string()))
+    );
+    assert_eq!(super::infer(&[false, true], false), Inference::Mixed);
 }
 
 #[test]

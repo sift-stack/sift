@@ -16,7 +16,7 @@ use crate::util::tty::Output;
 
 const RELEASES_URL: &str = "https://api.github.com/repos/sift-stack/sift/releases?per_page=100";
 const TAG_PREFIX: &str = "sift_cli-v";
-const USER_AGENT: &str = concat!("sift-cli/", env!("CARGO_PKG_VERSION"));
+pub(crate) const USER_AGENT: &str = concat!("sift-cli/", env!("CARGO_PKG_VERSION"));
 const RELEASE_CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 const RELEASE_FAILURE_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
 

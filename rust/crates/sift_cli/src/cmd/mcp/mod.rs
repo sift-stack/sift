@@ -13,6 +13,8 @@ use crate::cli::McpArgs;
 use crate::cmd::{Context, version};
 use crate::util::tty::Output;
 
+pub mod remote;
+
 pub async fn report_startup_error(error: Error) -> Result<ExitCode> {
     let message = format!("{error:#}");
     Output::new().line(&message).eprint();
@@ -23,16 +25,20 @@ pub async fn report_startup_error(error: Error) -> Result<ExitCode> {
     Ok(ExitCode::FAILURE)
 }
 
-pub async fn run(ctx: Context, args: McpArgs, app_uri: String) -> Result<ExitCode> {
-    // stdout carries the MCP protocol, so every diagnostic goes to stderr,
-    // which MCP clients capture in their logs. Without a subscriber the
-    // server runs silent and an unexpected death leaves no evidence behind.
+/// stdout carries the MCP protocol, so every diagnostic goes to stderr,
+/// which MCP clients capture in their logs. Without a subscriber the
+/// server runs silent and an unexpected death leaves no evidence behind.
+fn init_tracing() {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
         .init();
+}
+
+pub async fn run(ctx: Context, args: McpArgs, app_uri: String) -> Result<ExitCode> {
+    init_tracing();
 
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),

@@ -420,6 +420,9 @@ fn restore_native(
 
 fn mcp_args(registration: &Registration) -> Vec<String> {
     let mut args = vec!["mcp".to_string()];
+    if registration.remote {
+        args.push("--remote".to_string());
+    }
     if let Profile::Named(profile) = &registration.profile {
         args.push("--profile".to_string());
         args.push(profile.clone());
@@ -427,6 +430,7 @@ fn mcp_args(registration: &Registration) -> Vec<String> {
     match registration.access {
         AccessMode::ReadOnly => {}
         AccessMode::Create => args.push("--allow-create".to_string()),
+        AccessMode::Destructive if registration.remote => args.push("--allow-write".to_string()),
         AccessMode::Destructive => args.push("--allow-destructive".to_string()),
     }
     if registration.disable_update_check {
@@ -613,33 +617,39 @@ fn registration_from_args(args: &[String]) -> Option<Registration> {
         Some((flag, base_args)) if flag == "--disable-update-check" => (base_args, true),
         _ => (args, false),
     };
+    let (remote, base_args) = match base_args {
+        [mcp, remote, rest @ ..] if mcp == "mcp" && remote == "--remote" => (true, rest),
+        [mcp, rest @ ..] if mcp == "mcp" => (false, rest),
+        _ => return None,
+    };
     let registration = match base_args {
-        [mcp] if mcp == "mcp" => Some(Registration::new(AccessMode::ReadOnly, Profile::Default)),
-        [mcp, access] if mcp == "mcp" => {
-            access_from_flag(access).map(|a| Registration::new(a, Profile::Default))
+        [] => Some(Registration::new(AccessMode::ReadOnly, Profile::Default)),
+        [access] => {
+            access_from_flag(access, remote).map(|a| Registration::new(a, Profile::Default))
         }
-        [mcp, profile_flag, profile]
-            if mcp == "mcp" && profile_flag == "--profile" && valid_profile(profile) =>
+        [profile_flag, profile] if profile_flag == "--profile" && valid_profile(profile) => Some(
+            Registration::new(AccessMode::ReadOnly, Profile::Named(profile.clone())),
+        ),
+        [profile_flag, profile, access]
+            if profile_flag == "--profile" && valid_profile(profile) =>
         {
-            Some(Registration::new(
-                AccessMode::ReadOnly,
-                Profile::Named(profile.clone()),
-            ))
-        }
-        [mcp, profile_flag, profile, access]
-            if mcp == "mcp" && profile_flag == "--profile" && valid_profile(profile) =>
-        {
-            access_from_flag(access).map(|a| Registration::new(a, Profile::Named(profile.clone())))
+            access_from_flag(access, remote)
+                .map(|a| Registration::new(a, Profile::Named(profile.clone())))
         }
         _ => None,
     }?;
-    Some(registration.with_update_check_disabled(disable_update_check))
+    Some(
+        registration
+            .with_update_check_disabled(disable_update_check)
+            .with_remote(remote),
+    )
 }
 
-fn access_from_flag(flag: &str) -> Option<AccessMode> {
-    match flag {
-        "--allow-create" => Some(AccessMode::Create),
-        "--allow-destructive" => Some(AccessMode::Destructive),
+fn access_from_flag(flag: &str, remote: bool) -> Option<AccessMode> {
+    match (flag, remote) {
+        ("--allow-create", false) => Some(AccessMode::Create),
+        ("--allow-destructive", false) => Some(AccessMode::Destructive),
+        ("--allow-write", true) => Some(AccessMode::Destructive),
         _ => None,
     }
 }
@@ -1031,6 +1041,52 @@ mod tests {
         ] {
             assert_eq!(registration_from_args(&custom), None);
         }
+    }
+
+    #[test]
+    fn remote_registrations_accept_only_hosted_access_flags() {
+        assert_eq!(
+            registration_from_args(&args(&["mcp", "--remote"])),
+            Some(Registration::new(AccessMode::ReadOnly, Profile::Default).with_remote(true))
+        );
+        assert_eq!(
+            registration_from_args(&args(&["mcp", "--remote", "--allow-write"])),
+            Some(Registration::new(AccessMode::Destructive, Profile::Default).with_remote(true))
+        );
+
+        for custom in [
+            args(&["mcp", "--allow-write"]),
+            args(&["mcp", "--remote", "--allow-create"]),
+            args(&["mcp", "--remote", "--allow-destructive"]),
+            args(&["mcp", "--profile", "localdev", "--remote"]),
+        ] {
+            assert_eq!(registration_from_args(&custom), None, "{custom:?}");
+        }
+    }
+
+    #[test]
+    fn remote_registration_round_trips_through_managed_args() {
+        let registration = Registration::new(
+            AccessMode::Destructive,
+            Profile::Named("localdev".to_string()),
+        )
+        .with_remote(true)
+        .with_update_check_disabled(true);
+
+        let args = mcp_args(&registration);
+
+        assert_eq!(
+            args,
+            [
+                "mcp",
+                "--remote",
+                "--profile",
+                "localdev",
+                "--allow-write",
+                "--disable-update-check"
+            ]
+        );
+        assert_eq!(registration_from_args(&args), Some(registration));
     }
 
     #[test]

@@ -37,6 +37,21 @@ skill:
   or `sift-cli agent update --default-profile`. For mixed update-check settings,
   use `--enable-update-check` or `--disable-update-check`.
 
+## Hosted MCP
+
+`sift-cli agent install --remote` registers every detected client against
+hosted Sift MCP through `sift-cli mcp --remote`. The CLI adds the profile's API
+key to each request, so the key is never in the client config. Hosted MCP must
+be enabled for the user's organization. Switch existing clients with
+`sift-cli agent update --remote`, and switch back with `--local`.
+
+Hosted MCP has two access levels: read-only (default) and write
+(`--allow-write`). It cannot limit a connection to creates, so a client with
+create access must choose `--allow-write` or `--read-only` before it moves to
+hosted MCP. Get explicit user approval before you run any command with
+`--allow-write`. Hosted MCP cannot read local files, so local upload and export
+to disk tools are not available in remote mode.
+
 ## Access modes
 
 Three tiers, each a superset of the last. All are opt-in per detected client

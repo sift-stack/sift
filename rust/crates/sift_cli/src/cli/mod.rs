@@ -82,9 +82,22 @@ pub enum Cmd {
 
 #[derive(clap::Args)]
 pub struct McpArgs {
+    /// Forward MCP traffic to hosted Sift MCP at the profile's `rest_uri`,
+    /// authenticated with the profile's API key. The connection is read-only
+    /// unless `--allow-write` or `--allow-destructive` is set. Hosted MCP must be
+    /// enabled for your organization.
+    #[arg(long)]
+    pub remote: bool,
+
+    /// With `--remote`, allow every action that the API key's Sift permissions
+    /// allow.
+    #[arg(long, requires = "remote")]
+    pub allow_write: bool,
+
     /// Enable data-changing creates, ingest, and appends. Otherwise these calls
     /// return an error asking the caller to relaunch with this flag. Chart share
-    /// links are a read-only exception. Implied by `--allow-destructive`.
+    /// links are a read-only exception. Implied by `--allow-destructive`. Not
+    /// supported with `--remote`.
     #[arg(long)]
     pub allow_create: bool,
 
@@ -101,6 +114,7 @@ pub struct McpArgs {
     /// Prevents the named tools from being registered
     #[arg(
         long,
+        conflicts_with = "remote",
         value_delimiter = ',',
         value_parser = clap::builder::NonEmptyStringValueParser::new()
     )]
@@ -112,7 +126,7 @@ pub struct McpArgs {
     #[arg(long)]
     pub disable_nonessential_traffic: bool,
 
-    #[arg(long, hide = true)]
+    #[arg(long, hide = true, conflicts_with = "remote")]
     pub chat: bool,
 }
 
@@ -150,7 +164,18 @@ pub enum AgentCmd {
 
 #[derive(clap::Args)]
 pub struct AgentInstallArgs {
-    /// Enable tools that create new resources for every detected MCP client
+    /// Register every detected MCP client against hosted Sift MCP through
+    /// `sift-cli mcp --remote`. Hosted MCP must be enabled for your organization.
+    #[arg(long)]
+    pub remote: bool,
+
+    /// With `--remote`, allow every action that the API key's Sift permissions
+    /// allow
+    #[arg(long, requires = "remote", conflicts_with = "allow_create")]
+    pub allow_write: bool,
+
+    /// Enable tools that create new resources for every detected MCP client.
+    /// Not supported with `--remote`.
     #[arg(long)]
     pub allow_create: bool,
 
@@ -171,7 +196,22 @@ pub struct AgentInstallArgs {
 
 #[derive(clap::Args)]
 pub struct AgentUpdateArgs {
-    /// Enable tools that create new resources for every detected MCP client
+    /// Switch every detected MCP client to hosted Sift MCP through
+    /// `sift-cli mcp --remote`
+    #[arg(long, conflicts_with = "local")]
+    pub remote: bool,
+
+    /// Switch every detected MCP client back to the local MCP server
+    #[arg(long, conflicts_with = "remote")]
+    pub local: bool,
+
+    /// Allow every action that the API key's Sift permissions allow. Hosted MCP
+    /// only; on the local server this is the same as `--allow-destructive`.
+    #[arg(long, conflicts_with_all = ["read_only", "allow_create"])]
+    pub allow_write: bool,
+
+    /// Enable tools that create new resources for every detected MCP client.
+    /// Not supported with hosted MCP.
     #[arg(long, conflicts_with = "read_only")]
     pub allow_create: bool,
 
@@ -181,7 +221,7 @@ pub struct AgentUpdateArgs {
     pub allow_destructive: bool,
 
     /// Disable create and destructive tools for every detected MCP client
-    #[arg(long, conflicts_with_all = ["allow_create", "allow_destructive"])]
+    #[arg(long, conflicts_with_all = ["allow_create", "allow_destructive", "allow_write"])]
     pub read_only: bool,
 
     /// Switch every detected MCP client back to the default profile
