@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,7 +16,12 @@ from sift_client._internal.util.data_imports import (
     resolve_data_type_key,
 )
 from sift_client._internal.util.executor import run_sync_function
-from sift_client._internal.util.file import _write_import_zip, extract_parquet_footer, upload_file
+from sift_client._internal.util.file import (
+    _write_import_gzip,
+    _write_import_zip,
+    extract_parquet_footer,
+    upload_file,
+)
 from sift_client.resources._base import ResourceBase
 from sift_client.sift_types.asset import Asset
 from sift_client.sift_types.data_import import (
@@ -38,7 +44,7 @@ from sift_client.util import cel_utils as cel
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from datetime import datetime
-    from typing import Sequence
+    from typing import Literal, Sequence
 
     import pandas as pd
 
@@ -139,6 +145,7 @@ class DataImportAPIAsync(ResourceBase):
         run_name: str | None = None,
         show_progress: bool | None = None,
         leave_run_open: bool = False,
+        compression: Literal["gzip"] | None = None,
     ) -> Job:
         """Import data from a local file, or from a list of files.
 
@@ -255,13 +262,15 @@ class DataImportAPIAsync(ResourceBase):
             run_name: Name for a new run. Defaults to the filename if
                 neither ``run`` nor ``run_name`` is set. For a list of paths,
                 the default is the first file's name.
-            show_progress: If True, display a progress spinner during upload.
+            show_progress: Display progress bars for gzip compression and upload.
                 Defaults to True for sync, False for async.
             leave_run_open: If true, the import does not mark its run stopped,
                 so run-stop automations do not fire. Set this when more data
                 is coming to the run, then call ``Run.stop`` after the last
                 import. Ignored when the import has no run. Defaults to false,
                 which stops the run when the import finishes.
+            compression: Use ``"gzip"`` to upload a temporary compressed copy.
+                Off by default. Ignored for ZIP files and multi-file imports.
 
         Returns:
             A ``Job`` handle for the pending import. Call
@@ -276,8 +285,10 @@ class DataImportAPIAsync(ResourceBase):
                 ``asset``. Also if one config is passed with two or more
                 paths, or a config mapping names a path that is not in the
                 list. Also if a list of paths includes a Chapter 10 file, or
-                ``run`` is set for one.
+                ``run`` is set for one, or ``compression`` is unsupported.
         """
+        if compression not in (None, "gzip"):
+            raise ValueError('compression must be "gzip" or None.')
         paths = _paths_from_argument(file_path)
         if not paths:
             raise ValueError("At least one file path is required.")
@@ -336,12 +347,24 @@ class DataImportAPIAsync(ResourceBase):
                 file_config.run_id = run_id
             elif resolved_run_name is not None:
                 file_config.run_name = resolved_run_name
-            data_import_id, upload_url = await self._low_level_client.create_from_upload(
-                file_config, leave_run_open=leave_run_open
-            )
-            return await self._job_for_upload(
-                paths[0], data_import_id, upload_url, show_progress=show_progress
-            )
+            path = paths[0]
+            content_encoding = None if path.suffix.lower() == ".zip" else compression
+            with ExitStack() as stack:
+                if content_encoding == "gzip":
+                    # Preserve the basename and finish compression before requesting the URL.
+                    directory = stack.enter_context(tempfile.TemporaryDirectory())
+                    path = Path(directory) / path.name
+                    await run_sync_function(_write_import_gzip, path, paths[0], show_progress)
+                data_import_id, upload_url = await self._low_level_client.create_from_upload(
+                    file_config, leave_run_open=leave_run_open
+                )
+                return await self._job_for_upload(
+                    path,
+                    data_import_id,
+                    upload_url,
+                    show_progress=show_progress,
+                    content_encoding=content_encoding,
+                )
 
         named = {path.name: file_config for path, file_config in zip(paths, prepared)}
         with tempfile.TemporaryDirectory() as directory:
@@ -365,6 +388,7 @@ class DataImportAPIAsync(ResourceBase):
         upload_url: str,
         *,
         show_progress: bool,
+        content_encoding: str | None = None,
     ) -> Job:
         response = await run_sync_function(
             lambda: upload_file(
@@ -372,6 +396,7 @@ class DataImportAPIAsync(ResourceBase):
                 path,
                 rest_client=self.client.rest_client,
                 show_progress=show_progress,
+                content_encoding=content_encoding,
             )
         )
         job_id = response.get("jobId")
@@ -398,16 +423,18 @@ class DataImportAPIAsync(ResourceBase):
         imports every channel. A supplied config keeps the channels you set.
         A Chapter 10 file has nothing to detect and gets a default config.
         """
-        if config is None:
-            if resolve_data_type_key(path.suffix.lower(), data_type) == DataTypeKey.CH10:
-                config = Ch10ImportConfig(asset_name="")
-            else:
-                config = await self._detect_import_config(
-                    path,
-                    data_type=data_type,
-                    time_format=time_format,
-                    relative_start_time=relative_start_time,
-                )
+        if config is not None:
+            # Keep the Parquet footer, asset, and run local to this file.
+            config = config.model_copy()
+        elif resolve_data_type_key(path.suffix.lower(), data_type) == DataTypeKey.CH10:
+            config = Ch10ImportConfig(asset_name="")
+        else:
+            config = await self._detect_import_config(
+                path,
+                data_type=data_type,
+                time_format=time_format,
+                relative_start_time=relative_start_time,
+            )
         await self._prepare_import_file(config, path)
         return config
 

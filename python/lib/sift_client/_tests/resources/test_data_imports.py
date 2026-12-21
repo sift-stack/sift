@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
+import gzip
 import uuid
 import warnings
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pandas as pd
 import pytest
 from google.protobuf.timestamp_pb2 import Timestamp
+from requests import Request
 from sift.common.type.v1.channel_config_pb2 import ChannelConfig as ChannelConfigProto
 from sift.data_imports.v2 import data_imports_pb2
 from sift.data_imports.v2.data_imports_pb2 import (
@@ -722,7 +726,10 @@ class TestImportFromPathClearsDetectedChannels:
             is job
         )
         api._low_level_client.create_from_upload.assert_awaited()
-        assert api._low_level_client.create_from_upload.await_args.kwargs["leave_run_open"] is True
+        upload = api._low_level_client.create_from_upload.await_args
+        assert upload.kwargs["leave_run_open"] is True
+        assert upload.args[0].asset_name == "my_asset"
+        assert upload.args[0].data == []
 
     @pytest.mark.asyncio
     async def test_mcap_data_cleared(self, tmp_path, monkeypatch):
@@ -735,9 +742,6 @@ class TestImportFromPathClearsDetectedChannels:
         )
 
         await self._import(tmp_path, "log.mcap", detected)
-
-        assert detected.data == []
-        assert detected.asset_name == "my_asset"
 
     @pytest.mark.asyncio
     async def test_ulog_data_cleared(self, tmp_path, monkeypatch):
@@ -754,8 +758,6 @@ class TestImportFromPathClearsDetectedChannels:
         )
 
         await self._import(tmp_path, "log.ulg", detected)
-
-        assert detected.data == []
 
 
 class TestCsvToProto:
@@ -2177,8 +2179,8 @@ class TestBitFieldImportIntegration:
         _assert_decoded(sift_client, data_import, elements, decoded)
 
 
-class TestImportFromPathBatch:
-    """A list of paths is one zip upload. A single path stays a normal import."""
+class TestImportFromPathUploads:
+    """Single files can use gzip. A batch is always one ZIP upload."""
 
     def _csv(self) -> CsvImportConfig:
         return CsvImportConfig(
@@ -2187,30 +2189,145 @@ class TestImportFromPathBatch:
             data_columns=[CsvDataColumn(column=2, name="v", data_type=ChannelDataType.DOUBLE)],
         )
 
-    def _api(self):
+    def _api(self, client=None):
         detect = AsyncMock(return_value=self._csv())
-        create_from_upload = AsyncMock(return_value=("import_1", "url"))
+        create_from_upload = AsyncMock(return_value=("import_1", "https://example.test/upload"))
         create_batch_from_upload = AsyncMock(return_value=("import_1", "url"))
         low_level = MagicMock()
         low_level.create_from_upload = create_from_upload
         low_level.create_batch_from_upload = create_batch_from_upload
-        api = DataImportAPIAsync(MagicMock())
+        client = client or MagicMock()
+        client.async_.jobs.get = AsyncMock(return_value=MagicMock())
+        client.rest_client.post.return_value.json.return_value = {"jobId": "j1"}
+        client.rest_client.request_timeout = 60.0
+        api = DataImportAPIAsync(client)
         api.detect_config = detect
         api._low_level_client = low_level
-        api.client.async_.jobs.get = AsyncMock(return_value=MagicMock())
         return api, detect, create_from_upload, create_batch_from_upload
 
     @pytest.mark.asyncio
-    async def test_list_uploads_one_zip(self, tmp_path, monkeypatch):
+    async def test_gzip_upload(self, tmp_path, mock_client):
+        path = tmp_path / "test.tdms"
+        original = bytes(range(256)) * 8193  # More than two 1 MiB chunks.
+        path.write_bytes(original)
+        api, _, _, _ = self._api(mock_client)
+        post = mock_client.rest_client.post
+
+        def capture(url, *, data, headers, timeout):
+            request = Request("POST", url, data=data, headers=headers).prepare()
+            body = data.read()
+            assert timeout == (60.0, 300.0)
+            assert request.headers["Content-Encoding"] == "gzip"
+            assert request.headers["Content-Disposition"] == 'attachment; filename="test.tdms"'
+            assert int(request.headers["Content-Length"]) == len(body) < len(original)
+            assert gzip.decompress(body) == original
+            return post.return_value
+
+        post.side_effect = capture
+        await api.import_from_path(
+            path, config=TdmsImportConfig(asset_name="a"), compression="gzip"
+        )
+        assert path.read_bytes() == original
+        assert not Path(post.call_args.kwargs["data"].name).exists()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("show_progress", [True, False])
+    async def test_gzip_progress_tracks_source_bytes(self, tmp_path, show_progress):
+        path = tmp_path / "test.tdms"
+        path.write_bytes(b"x" * (1024 * 1024 + 17))
+        api, _, _, _ = self._api()
+        api._job_for_upload = AsyncMock()
+
+        with patch("sift_client._internal.util.file.alive_bar") as progress:
+            await api.import_from_path(
+                path,
+                config=TdmsImportConfig(asset_name="a"),
+                compression="gzip",
+                show_progress=show_progress,
+            )
+
+        assert progress.call_args.args == (path.stat().st_size,)
+        assert progress.call_args.kwargs["disable"] is not show_progress
+        bar = progress.return_value.__enter__.return_value
+        assert bar.call_args_list == [call(1024 * 1024), call(17)]
+
+    @pytest.mark.asyncio
+    async def test_concurrent_gzip_imports_keep_targets_separate(self, tmp_path):
+        first = tmp_path / "first.tdms"
+        second = tmp_path / "second.tdms"
+        first.touch()
+        second.touch()
+        shared = TdmsImportConfig(asset_name="original")
+        api, _, create, _ = self._api()
+
+        await asyncio.gather(
+            api.import_from_path(
+                first, config=shared, asset="a", run="existing", compression="gzip"
+            ),
+            api.import_from_path(
+                second, config=shared, asset="b", run_name="new", compression="gzip"
+            ),
+        )
+
+        create.assert_has_awaits(
+            [
+                call(TdmsImportConfig(asset_name="a", run_id="existing"), leave_run_open=False),
+                call(TdmsImportConfig(asset_name="b", run_name="new"), leave_run_open=False),
+            ],
+            any_order=True,
+        )
+        assert shared == TdmsImportConfig(asset_name="original")
+
+    @pytest.mark.asyncio
+    async def test_reused_parquet_config_extracts_footer_per_file(self, tmp_path, parquet_config):
+        api, _, create, _ = self._api()
+        for name, data, footer in [("a.parquet", b"PAR1a", b"x"), ("b.parquet", b"PAR1bb", b"yy")]:
+            path = tmp_path / name
+            path.write_bytes(data + footer + len(footer).to_bytes(4, "little") + b"PAR1")
+
+            await api.import_from_path(path, config=parquet_config)
+
+            uploaded = create.await_args.args[0]
+            assert (uploaded.footer_offset, uploaded.footer_length) == (len(data), len(footer))
+        assert (parquet_config.footer_offset, parquet_config.footer_length) == (0, 0)
+
+    @pytest.mark.asyncio
+    async def test_compression_failure_precedes_import_creation(self, tmp_path):
+        path = tmp_path / "a.csv"
+        path.touch()
+        api, _, create, _ = self._api()
+        with patch("sift_client.resources.data_imports._write_import_gzip") as compress:
+            compress.side_effect = OSError("disk full")
+            with pytest.raises(OSError, match="disk full"):
+                await api.import_from_path(path, asset="a", compression="gzip")
+        create.assert_not_awaited()
+        assert not compress.call_args.args[0].parent.exists()
+
+    @pytest.mark.asyncio
+    async def test_gzip_cleanup_on_upload_failure(self, tmp_path, mock_client):
+        path = tmp_path / "a.csv"
+        path.touch()
+        api, _, _, _ = self._api(mock_client)
+        post = mock_client.rest_client.post
+        post.side_effect = OSError("upload failed")
+        with pytest.raises(OSError, match="upload failed"):
+            await api.import_from_path([path], asset="a", compression="gzip")
+        assert path.exists()
+        assert not Path(post.call_args.kwargs["data"].name).exists()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("compression", [None, "gzip"])
+    async def test_list_uploads_one_zip(self, tmp_path, monkeypatch, compression):
         first = tmp_path / "a.csv"
         second = tmp_path / "b.csv"
         first.write_text("t,v\n")
         second.write_text("t,v\n")
         captured: dict[str, list[str]] = {}
 
-        def upload(_url, file_path, **_kwargs):
+        def upload(_url, file_path, **kwargs):
             import zipfile
 
+            assert kwargs.get("content_encoding") is None
             with zipfile.ZipFile(file_path) as archive:
                 captured["names"] = archive.namelist()
             return {"jobId": "j1"}
@@ -2219,7 +2336,11 @@ class TestImportFromPathBatch:
         api, _, create_from_upload, create_batch = self._api()
 
         await api.import_from_path(
-            [first, second], asset="my_asset", show_progress=False, leave_run_open=True
+            [first, second],
+            asset="my_asset",
+            show_progress=False,
+            leave_run_open=True,
+            compression=compression,
         )
 
         assert captured["names"] == ["a.csv", "b.csv"]
@@ -2234,21 +2355,25 @@ class TestImportFromPathBatch:
         assert kwargs["leave_run_open"] is True
 
     @pytest.mark.asyncio
-    async def test_one_path_stays_a_single_import(self, tmp_path, monkeypatch):
-        path = tmp_path / "a.csv"
+    @pytest.mark.parametrize(
+        ("filename", "options"), [("a.csv", {}), ("data.ZIP", {"compression": "gzip"})]
+    )
+    async def test_one_path_uploads_original_file(self, tmp_path, mock_client, filename, options):
+        path = tmp_path / filename
         path.write_text("t,v\n")
-        monkeypatch.setattr(
-            "sift_client.resources.data_imports.upload_file", lambda *_a, **_k: {"jobId": "j1"}
-        )
-        api, _, create_from_upload, create_batch = self._api()
+        api, _, create_from_upload, create_batch = self._api(mock_client)
 
-        await api.import_from_path([path], asset="my_asset", show_progress=False)
+        await api.import_from_path([path], asset="my_asset", config=self._csv(), **options)
 
         create_from_upload.assert_awaited()
         create_batch.assert_not_awaited()
+        kwargs = mock_client.rest_client.post.call_args.kwargs
+        assert "Content-Encoding" not in kwargs["headers"]
+        assert "timeout" not in kwargs
+        assert Path(kwargs["data"].name) == path
 
     @pytest.mark.asyncio
-    async def test_duplicate_names_and_config_are_rejected(self, tmp_path):
+    async def test_invalid_import_arguments(self, tmp_path):
         first = tmp_path / "nested" / "a.csv"
         first.parent.mkdir()
         first.write_text("t,v\n")
@@ -2256,6 +2381,8 @@ class TestImportFromPathBatch:
         second.write_text("t,v\n")
         api, _, _, _ = self._api()
 
+        with pytest.raises(ValueError, match="compression"):
+            await api.import_from_path(first, asset="my_asset", compression="brotli")
         with pytest.raises(ValueError, match="distinct names"):
             await api.import_from_path([first, second], asset="my_asset", show_progress=False)
         with pytest.raises(ValueError, match="config"):
@@ -2333,7 +2460,8 @@ class TestImportFromPathBatch:
         call = create_batch.await_args
         assert call is not None
         configs = call.args[0]
-        assert configs["a.csv"] is supplied
+        assert configs["a.csv"] == supplied
+        assert configs["a.csv"] is not supplied
         assert configs["b.csv"] is detected
         assert call.kwargs["asset_name"] == "my_asset"
 
@@ -2379,8 +2507,12 @@ class TestImportFromPathBatch:
         detect.assert_not_awaited()
         create_batch.assert_not_awaited()
         assert create_from_upload.await_count == 2
-        assert create_from_upload.await_args_list[0].args[0] is supplied
-        assert create_from_upload.await_args_list[1].args[0] is supplied
+        expected = self._csv()
+        expected.asset_name = "my_asset"
+        expected.run_name = path.name
+        for upload in create_from_upload.await_args_list:
+            assert upload.args[0] == expected
+        assert supplied == self._csv()
 
 
 class TestImportFromPathCh10:

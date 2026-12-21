@@ -12,6 +12,7 @@ from sift_client._internal.util.file import (
     read_url_bytes,
     upload_file,
 )
+from sift_client.transport.rest_transport import DEFAULT_REST_TIMEOUT, RestClient, RestConfig
 
 
 @pytest.fixture
@@ -30,6 +31,31 @@ def upload_request(tmp_path):
 
 
 class TestUploadFile:
+    @pytest.mark.parametrize(
+        ("configured", "expected"),
+        [
+            (DEFAULT_REST_TIMEOUT, (DEFAULT_REST_TIMEOUT, 300.0)),
+            (60, (60, 300.0)),
+            (10, (10, 300.0)),
+            (600, (600, 600)),
+            ((5, 30), (5, 300.0)),
+            ((5, 600), (5, 600)),
+            (None, None),
+        ],
+    )
+    def test_gzip_read_timeout(self, upload_request, monkeypatch, configured, expected):
+        path, _, response = upload_request
+        response.status_code = 200
+        response._content = b'{"jobId":"job-id"}'
+        client = RestClient(RestConfig(base_url="https://example.test", request_timeout=configured))
+        request = MagicMock(return_value=response)
+        monkeypatch.setattr(client._client._session, "request", request)
+
+        upload_file(response.url, path, rest_client=client, content_encoding="gzip")
+
+        assert request.call_args.kwargs.get("timeout") == expected
+        assert client.request_timeout == configured
+
     def test_http_error_includes_server_body(self, upload_request):
         path, rest_client, response = upload_request
         response._content = b"failed to parse row 20: parsing time"

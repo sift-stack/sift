@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import gzip
 import os
+import shutil
 import struct
 import warnings
 import zipfile
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 import sift_client as _sift_client_module
@@ -12,6 +15,7 @@ from sift_client._internal.util.progress import alive_bar
 from sift_client.errors import SiftWarning
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
     from sift_client.transport.rest_transport import RestClient
@@ -34,6 +38,24 @@ class _ProgressReader:
         return getattr(self._file_object, name)
 
 
+@contextmanager
+def _open_with_progress(
+    path: Path, *, title: str, show_progress: bool
+) -> Iterator[_ProgressReader]:
+    """Report bytes read from the file for this step."""
+    with alive_bar(
+        path.stat().st_size,
+        title=f"{title} [{path.name}]",
+        spinner="dots_waves",
+        spinner_length=7,
+        unit="B",
+        scale="SI",
+        disable=not show_progress,
+    ) as bar:
+        with path.open("rb") as file:
+            yield _ProgressReader(file, bar)
+
+
 def resolve_show_progress(*, is_sync: bool) -> bool:
     """Resolve the show_progress setting from the global config.
 
@@ -52,6 +74,7 @@ def upload_file(
     *,
     rest_client: RestClient,
     show_progress: bool = False,
+    content_encoding: str | None = None,
 ) -> dict:
     """Upload a file to a presigned URL.
 
@@ -59,7 +82,8 @@ def upload_file(
         signed_url: The presigned URL to upload to.
         file_path: Path to the file to upload.
         rest_client: The SDK rest client to use for the upload.
-        show_progress: If True, display a progress spinner during upload.
+        show_progress: If True, display a progress bar during upload.
+        content_encoding: HTTP encoding already applied to the file, if any.
 
     Returns:
         The parsed JSON response from the server.
@@ -67,26 +91,23 @@ def upload_file(
     Raises:
         requests.HTTPError: If the upload request fails.
     """
-    file_size = file_path.stat().st_size
+    headers = {"Content-Disposition": f'attachment; filename="{file_path.name}"'}
+    if content_encoding is not None:
+        headers["Content-Encoding"] = content_encoding
 
-    with alive_bar(
-        file_size,
-        title=f"Upload [{file_path.name}]",
-        spinner="dots_waves",
-        spinner_length=7,
-        unit="B",
-        scale="SI",
-        disable=not show_progress,
-    ) as bar:
-        with open(file_path, "rb") as file:
-            wrapped = _ProgressReader(file, bar)
-            response = rest_client.post(
-                signed_url,
-                data=wrapped,
-                headers={"Content-Disposition": f'attachment; filename="{file_path.name}"'},
-            )
-            raise_for_status(response)
-            return response.json()
+    # A buffering proxy can leave the server over a minute of validation and
+    # staging after the client sends the last byte of a large gzip upload, so
+    # wait at least 300s for the response.
+    options = {}
+    timeout = rest_client.request_timeout
+    if content_encoding == "gzip" and timeout is not None:
+        connect, read = timeout if isinstance(timeout, tuple) else (timeout, timeout)
+        options["timeout"] = (connect, max(read, 300.0))
+
+    with _open_with_progress(file_path, title="Upload", show_progress=show_progress) as file:
+        response = rest_client.post(signed_url, data=file, headers=headers, **options)
+        raise_for_status(response)
+        return response.json()
 
 
 def download_file(
@@ -226,6 +247,13 @@ def extract_parquet_footer(path: Path) -> tuple[bytes, int]:
         f.seek(-(footer_len + 8), 2)
         footer_bytes = f.read(footer_len)
     return footer_bytes, os.path.getsize(path) - len(footer_bytes) - 8
+
+
+def _write_import_gzip(destination: Path, source: Path, show_progress: bool = False) -> None:
+    """Compress a single file without loading it into memory."""
+    with _open_with_progress(source, title="Compressing", show_progress=show_progress) as src:
+        with gzip.open(destination, "wb", compresslevel=6) as dst:
+            shutil.copyfileobj(src, dst, length=1024 * 1024)
 
 
 def _write_import_zip(archive: Path, paths: list[Path]) -> None:
