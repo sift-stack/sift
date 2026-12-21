@@ -51040,7 +51040,12 @@ raises an error.</p>
   
       pydantic-model
    (sift_client.sift_types.run.Run)" href="../sift_types/run/#sift_client.sift_types.run.Run">Run</a></span> <span class="o">|</span> <span class="n"><span title="str">str</span></span><span class="p">,</span>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">rules</span><span class="p">:</span> <span class="n"><span title="typing.Sequence">Sequence</span></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-internal" title="            Rule
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">rules</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="            Rule
+
+
+  
+      pydantic-model
+   (sift_client.sift_types.rule.Rule)" href="../sift_types/rule/#sift_client.sift_types.rule.Rule">Rule</a></span> <span class="o">|</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="typing.Sequence">Sequence</span></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-internal" title="            Rule
 
 
   
@@ -51052,24 +51057,16 @@ raises an error.</p>
   
       pydantic-model
    (sift_client.sift_types.rule.RuleCreate)" href="../sift_types/rule/#sift_client.sift_types.rule.RuleCreate">RuleCreate</a></span> <span class="o">|</span> <span class="n"><span title="dict">dict</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">rule_client_keys</span><span class="p">:</span> <span class="n"><span title="typing.Sequence">Sequence</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">rule_versions</span><span class="p">:</span> <span class="n"><span title="typing.Sequence">Sequence</span></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-internal" title="            RuleVersion
-
-
-  
-      pydantic-model
-   (sift_client.sift_types.rule.RuleVersion)" href="../sift_types/rule/#sift_client.sift_types.rule.RuleVersion">RuleVersion</a></span> <span class="o">|</span> <span class="n"><span title="str">str</span></span><span class="p">]</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">report_template</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="            ReportTemplate
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">report_template</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="            ReportTemplate
 
 
   
       pydantic-model
    (sift_client.sift_types.report_template.ReportTemplate)" href="../sift_types/report_template/#sift_client.sift_types.report_template.ReportTemplate">ReportTemplate</a></span> <span class="o">|</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="n">start_time</span><span class="p">:</span> <span class="n"><span title="datetime.datetime">datetime</span></span> <span class="o">|</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="int">int</span></span> <span class="o">|</span> <span class="n"><span title="float">float</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="n">end_time</span><span class="p">:</span> <span class="n"><span title="datetime.datetime">datetime</span></span> <span class="o">|</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="int">int</span></span> <span class="o">|</span> <span class="n"><span title="float">float</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="n">organization_id</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="            RulePreviewResult
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">start_time</span><span class="p">:</span> <span class="n"><span title="datetime.datetime">datetime</span></span> <span class="o">|</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="int">int</span></span> <span class="o">|</span> <span class="n"><span title="float">float</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">end_time</span><span class="p">:</span> <span class="n"><span title="datetime.datetime">datetime</span></span> <span class="o">|</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="int">int</span></span> <span class="o">|</span> <span class="n"><span title="float">float</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">organization_id</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="            RulePreviewResult
 
 
   
@@ -51121,12 +51118,20 @@ or Unix timestamps in seconds.</p>
             </td>
             <td class="doc-param-details">
               <div class="doc-md-description">
-                <p>Saved rules or rule IDs. Uses the current version of each rule.</p>
+                <p>A saved Rule, a rule ID, or a sequence of either. A Rule uses
+its loaded version. An ID uses the current version. Use
+<code>get(client_key=...)</code> to look up a rule by client key or
+<code>get_rule_version(...)</code> to preview a specific version.</p>
               </div>
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="typing.Sequence">Sequence</span>[<a class="autorefs autorefs-internal" title="            Rule
+                      <code><a class="autorefs autorefs-internal" title="            Rule
+
+
+  
+      pydantic-model
+   (sift_client.sift_types.rule.Rule)" href="../sift_types/rule/#sift_client.sift_types.rule.Rule">Rule</a> | <span title="str">str</span> | <span title="typing.Sequence">Sequence</span>[<a class="autorefs autorefs-internal" title="            Rule
 
 
   
@@ -51147,8 +51152,9 @@ or Unix timestamps in seconds.</p>
             <td class="doc-param-details">
               <div class="doc-md-description">
                 <p>Unsaved RuleCreate objects or dictionaries as accepted by
-<code>create</code>. Set <code>asset_ids</code> or <code>asset_tag_ids</code> to target assets in the run.
-Drafts targeting different assets may require separate requests.</p>
+<code>create</code>. Each draft must specify <code>asset_ids</code> or <code>asset_tag_ids</code>.
+Drafts with different asset selections are sent as separate requests.
+The client combines the results automatically.</p>
               </div>
               <p>
                   <span class="doc-param-annotation">
@@ -51159,51 +51165,6 @@ Drafts targeting different assets may require separate requests.</p>
   
       pydantic-model
    (sift_client.sift_types.rule.RuleCreate)" href="../sift_types/rule/#sift_client.sift_types.rule.RuleCreate">RuleCreate</a> | <span title="dict">dict</span>] | None</code>
-                  </span>
-                  <span class="doc-param-default">
-                    <b>DEFAULT:</b>
-                      <code>None</code>
-                  </span>
-              </p>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>rule_client_keys</code>
-            </td>
-            <td class="doc-param-details">
-              <div class="doc-md-description">
-                <p>Client keys of saved rules.</p>
-              </div>
-              <p>
-                  <span class="doc-param-annotation">
-                    <b>TYPE:</b>
-                      <code><span title="typing.Sequence">Sequence</span>[<span title="str">str</span>] | None</code>
-                  </span>
-                  <span class="doc-param-default">
-                    <b>DEFAULT:</b>
-                      <code>None</code>
-                  </span>
-              </p>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>rule_versions</code>
-            </td>
-            <td class="doc-param-details">
-              <div class="doc-md-description">
-                <p>Specific rule versions or rule version IDs.</p>
-              </div>
-              <p>
-                  <span class="doc-param-annotation">
-                    <b>TYPE:</b>
-                      <code><span title="typing.Sequence">Sequence</span>[<a class="autorefs autorefs-internal" title="            RuleVersion
-
-
-  
-      pydantic-model
-   (sift_client.sift_types.rule.RuleVersion)" href="../sift_types/rule/#sift_client.sift_types.rule.RuleVersion">RuleVersion</a> | <span title="str">str</span>] | None</code>
                   </span>
                   <span class="doc-param-default">
                     <b>DEFAULT:</b>
@@ -51322,7 +51283,7 @@ Drafts targeting different assets may require separate requests.</p>
             </td>
             <td class="doc-returns-details">
               <div class="doc-md-description">
-                <p>The predicted annotation count and the individual dry-run annotations.</p>
+                <p>The predicted annotation count and available annotation details.</p>
               </div>
             </td>
           </tr>
@@ -51346,7 +51307,8 @@ Drafts targeting different assets may require separate requests.</p>
             </td>
             <td class="doc-raises-details">
               <div class="doc-md-description">
-                <p>The run is missing, or the rule selection is empty or ambiguous.</p>
+                <p>The run is missing, the rule selection is empty or ambiguous,
+or a draft has no asset or tag selection.</p>
               </div>
             </td>
           </tr>
@@ -63497,7 +63459,8 @@ before saving it.</p>
 </span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    <span class="n">run_name</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>    <span class="n">show_progress</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-17"><a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>    <span class="n">leave_run_open</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-</span><span id="__span-0-18"><a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="            Job
+</span><span id="__span-0-18"><a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>    <span class="n">compression</span><span class="p">:</span> <span class="n"><span title="typing.Literal">Literal</span></span><span class="p">[</span><span class="s2">&quot;gzip&quot;</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-19"><a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="            Job
 
 
   
@@ -63762,7 +63725,7 @@ the default is the first file's name.</p>
             </td>
             <td class="doc-param-details">
               <div class="doc-md-description">
-                <p>If True, display a progress spinner during upload.
+                <p>Display progress bars for gzip compression and upload.
 Defaults to True for sync, False for async.</p>
               </div>
               <p>
@@ -63797,6 +63760,27 @@ which stops the run when the import finishes.</p>
                   <span class="doc-param-default">
                     <b>DEFAULT:</b>
                       <code>False</code>
+                  </span>
+              </p>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>compression</code>
+            </td>
+            <td class="doc-param-details">
+              <div class="doc-md-description">
+                <p>Use <code>"gzip"</code> to upload a temporary compressed copy.
+Off by default. Ignored for ZIP files and multi-file imports.</p>
+              </div>
+              <p>
+                  <span class="doc-param-annotation">
+                    <b>TYPE:</b>
+                      <code><span title="typing.Literal">Literal</span>[&#39;gzip&#39;] | None</code>
+                  </span>
+                  <span class="doc-param-default">
+                    <b>DEFAULT:</b>
+                      <code>None</code>
                   </span>
               </p>
             </td>
@@ -63902,7 +63886,7 @@ paths is empty, contains duplicate file names, or omits
 <code>asset</code>. Also if one config is passed with two or more
 paths, or a config mapping names a path that is not in the
 list. Also if a list of paths includes a Chapter 10 file, or
-<code>run</code> is set for one.</p>
+<code>run</code> is set for one, or <code>compression</code> is unsupported.</p>
               </div>
             </td>
           </tr>
@@ -90254,7 +90238,12 @@ message size limits on responses. If None, defaults to <code>limit</code>.</p>
   
       pydantic-model
    (sift_client.sift_types.run.Run)" href="../sift_types/run/#sift_client.sift_types.run.Run">Run</a></span> <span class="o">|</span> <span class="n"><span title="str">str</span></span><span class="p">,</span>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">rules</span><span class="p">:</span> <span class="n"><span title="typing.Sequence">Sequence</span></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-internal" title="            Rule
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">rules</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="            Rule
+
+
+  
+      pydantic-model
+   (sift_client.sift_types.rule.Rule)" href="../sift_types/rule/#sift_client.sift_types.rule.Rule">Rule</a></span> <span class="o">|</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="typing.Sequence">Sequence</span></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-internal" title="            Rule
 
 
   
@@ -90266,24 +90255,16 @@ message size limits on responses. If None, defaults to <code>limit</code>.</p>
   
       pydantic-model
    (sift_client.sift_types.rule.RuleCreate)" href="../sift_types/rule/#sift_client.sift_types.rule.RuleCreate">RuleCreate</a></span> <span class="o">|</span> <span class="n"><span title="dict">dict</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">rule_client_keys</span><span class="p">:</span> <span class="n"><span title="typing.Sequence">Sequence</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">rule_versions</span><span class="p">:</span> <span class="n"><span title="typing.Sequence">Sequence</span></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-internal" title="            RuleVersion
-
-
-  
-      pydantic-model
-   (sift_client.sift_types.rule.RuleVersion)" href="../sift_types/rule/#sift_client.sift_types.rule.RuleVersion">RuleVersion</a></span> <span class="o">|</span> <span class="n"><span title="str">str</span></span><span class="p">]</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">report_template</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="            ReportTemplate
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">report_template</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="            ReportTemplate
 
 
   
       pydantic-model
    (sift_client.sift_types.report_template.ReportTemplate)" href="../sift_types/report_template/#sift_client.sift_types.report_template.ReportTemplate">ReportTemplate</a></span> <span class="o">|</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="n">start_time</span><span class="p">:</span> <span class="n"><span title="datetime.datetime">datetime</span></span> <span class="o">|</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="int">int</span></span> <span class="o">|</span> <span class="n"><span title="float">float</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="n">end_time</span><span class="p">:</span> <span class="n"><span title="datetime.datetime">datetime</span></span> <span class="o">|</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="int">int</span></span> <span class="o">|</span> <span class="n"><span title="float">float</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="n">organization_id</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="            RulePreviewResult
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">start_time</span><span class="p">:</span> <span class="n"><span title="datetime.datetime">datetime</span></span> <span class="o">|</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="int">int</span></span> <span class="o">|</span> <span class="n"><span title="float">float</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">end_time</span><span class="p">:</span> <span class="n"><span title="datetime.datetime">datetime</span></span> <span class="o">|</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="int">int</span></span> <span class="o">|</span> <span class="n"><span title="float">float</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">organization_id</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="            RulePreviewResult
 
 
   
@@ -90335,12 +90316,20 @@ or Unix timestamps in seconds.</p>
             </td>
             <td class="doc-param-details">
               <div class="doc-md-description">
-                <p>Saved rules or rule IDs. Uses the current version of each rule.</p>
+                <p>A saved Rule, a rule ID, or a sequence of either. A Rule uses
+its loaded version. An ID uses the current version. Use
+<code>get(client_key=...)</code> to look up a rule by client key or
+<code>get_rule_version(...)</code> to preview a specific version.</p>
               </div>
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="typing.Sequence">Sequence</span>[<a class="autorefs autorefs-internal" title="            Rule
+                      <code><a class="autorefs autorefs-internal" title="            Rule
+
+
+  
+      pydantic-model
+   (sift_client.sift_types.rule.Rule)" href="../sift_types/rule/#sift_client.sift_types.rule.Rule">Rule</a> | <span title="str">str</span> | <span title="typing.Sequence">Sequence</span>[<a class="autorefs autorefs-internal" title="            Rule
 
 
   
@@ -90361,8 +90350,9 @@ or Unix timestamps in seconds.</p>
             <td class="doc-param-details">
               <div class="doc-md-description">
                 <p>Unsaved RuleCreate objects or dictionaries as accepted by
-<code>create</code>. Set <code>asset_ids</code> or <code>asset_tag_ids</code> to target assets in the run.
-Drafts targeting different assets may require separate requests.</p>
+<code>create</code>. Each draft must specify <code>asset_ids</code> or <code>asset_tag_ids</code>.
+Drafts with different asset selections are sent as separate requests.
+The client combines the results automatically.</p>
               </div>
               <p>
                   <span class="doc-param-annotation">
@@ -90373,51 +90363,6 @@ Drafts targeting different assets may require separate requests.</p>
   
       pydantic-model
    (sift_client.sift_types.rule.RuleCreate)" href="../sift_types/rule/#sift_client.sift_types.rule.RuleCreate">RuleCreate</a> | <span title="dict">dict</span>] | None</code>
-                  </span>
-                  <span class="doc-param-default">
-                    <b>DEFAULT:</b>
-                      <code>None</code>
-                  </span>
-              </p>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>rule_client_keys</code>
-            </td>
-            <td class="doc-param-details">
-              <div class="doc-md-description">
-                <p>Client keys of saved rules.</p>
-              </div>
-              <p>
-                  <span class="doc-param-annotation">
-                    <b>TYPE:</b>
-                      <code><span title="typing.Sequence">Sequence</span>[<span title="str">str</span>] | None</code>
-                  </span>
-                  <span class="doc-param-default">
-                    <b>DEFAULT:</b>
-                      <code>None</code>
-                  </span>
-              </p>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>rule_versions</code>
-            </td>
-            <td class="doc-param-details">
-              <div class="doc-md-description">
-                <p>Specific rule versions or rule version IDs.</p>
-              </div>
-              <p>
-                  <span class="doc-param-annotation">
-                    <b>TYPE:</b>
-                      <code><span title="typing.Sequence">Sequence</span>[<a class="autorefs autorefs-internal" title="            RuleVersion
-
-
-  
-      pydantic-model
-   (sift_client.sift_types.rule.RuleVersion)" href="../sift_types/rule/#sift_client.sift_types.rule.RuleVersion">RuleVersion</a> | <span title="str">str</span>] | None</code>
                   </span>
                   <span class="doc-param-default">
                     <b>DEFAULT:</b>
@@ -90536,7 +90481,7 @@ Drafts targeting different assets may require separate requests.</p>
             </td>
             <td class="doc-returns-details">
               <div class="doc-md-description">
-                <p>The predicted annotation count and the individual dry-run annotations.</p>
+                <p>The predicted annotation count and available annotation details.</p>
               </div>
             </td>
           </tr>
@@ -90560,7 +90505,8 @@ Drafts targeting different assets may require separate requests.</p>
             </td>
             <td class="doc-raises-details">
               <div class="doc-md-description">
-                <p>The run is missing, or the rule selection is empty or ambiguous.</p>
+                <p>The run is missing, the rule selection is empty or ambiguous,
+or a draft has no asset or tag selection.</p>
               </div>
             </td>
           </tr>
@@ -102386,7 +102332,8 @@ followed by the import's <code>run_id</code>.</p>
 </span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    <span class="n">run_name</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>    <span class="n">show_progress</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-17"><a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>    <span class="n">leave_run_open</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-</span><span id="__span-0-18"><a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="            Job
+</span><span id="__span-0-18"><a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>    <span class="n">compression</span><span class="p">:</span> <span class="n"><span title="typing.Literal">Literal</span></span><span class="p">[</span><span class="s2">&quot;gzip&quot;</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-19"><a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="            Job
 
 
   
@@ -102651,7 +102598,7 @@ the default is the first file's name.</p>
             </td>
             <td class="doc-param-details">
               <div class="doc-md-description">
-                <p>If True, display a progress spinner during upload.
+                <p>Display progress bars for gzip compression and upload.
 Defaults to True for sync, False for async.</p>
               </div>
               <p>
@@ -102686,6 +102633,27 @@ which stops the run when the import finishes.</p>
                   <span class="doc-param-default">
                     <b>DEFAULT:</b>
                       <code>False</code>
+                  </span>
+              </p>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>compression</code>
+            </td>
+            <td class="doc-param-details">
+              <div class="doc-md-description">
+                <p>Use <code>"gzip"</code> to upload a temporary compressed copy.
+Off by default. Ignored for ZIP files and multi-file imports.</p>
+              </div>
+              <p>
+                  <span class="doc-param-annotation">
+                    <b>TYPE:</b>
+                      <code><span title="typing.Literal">Literal</span>[&#39;gzip&#39;] | None</code>
+                  </span>
+                  <span class="doc-param-default">
+                    <b>DEFAULT:</b>
+                      <code>None</code>
                   </span>
               </p>
             </td>
@@ -102791,7 +102759,7 @@ paths is empty, contains duplicate file names, or omits
 <code>asset</code>. Also if one config is passed with two or more
 paths, or a config mapping names a path that is not in the
 list. Also if a list of paths includes a Chapter 10 file, or
-<code>run</code> is set for one.</p>
+<code>run</code> is set for one, or <code>compression</code> is unsupported.</p>
               </div>
             </td>
           </tr>
