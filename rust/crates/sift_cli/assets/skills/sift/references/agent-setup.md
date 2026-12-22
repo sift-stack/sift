@@ -60,8 +60,8 @@ Hosted Sift MCP must be enabled for the user's organization.
 - Cursor, Gemini CLI, Antigravity CLI, and OpenCode cannot get the key from a
   profile. Install prints the URL to configure by hand. Do not write an API
   key into their config for the user.
-- `sift-cli --profile <name> agent uninstall` removes only that profile's
-  hosted entries.
+- `sift-cli --profile <name> agent uninstall` removes only the local and
+  hosted entries that use that profile.
 - Ask the user to restart the client after any change.
 
 ## Access modes

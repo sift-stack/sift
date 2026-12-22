@@ -146,7 +146,7 @@ pub enum AgentCmd {
     Doctor,
 
     /// Remove Sift-owned agent files and registrations. With `--profile`,
-    /// remove only that profile's hosted MCP entries.
+    /// remove only the local and hosted MCP entries that use that profile.
     Uninstall,
 
     /// Print the profile's hosted MCP `Authorization` header as JSON. MCP

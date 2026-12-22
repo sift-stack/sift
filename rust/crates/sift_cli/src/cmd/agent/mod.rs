@@ -1035,8 +1035,7 @@ pub fn uninstall(profile: Option<String>) -> Result<ExitCode> {
     inventory.print_warnings();
     match profile {
         Some(profile) => {
-            let profile = Profile::Named(profile);
-            let failed = uninstall_hosted(&environment, &inventory, Some(&profile));
+            let failed = uninstall_profile(&environment, &inventory, &Profile::Named(profile));
             Ok(if failed {
                 ExitCode::FAILURE
             } else {
@@ -1047,13 +1046,55 @@ pub fn uninstall(profile: Option<String>) -> Result<ExitCode> {
     }
 }
 
+/// Removes the local and hosted MCP entries that use `profile` and keeps the
+/// skills. Reports each failure and goes on. Returns whether any removal failed.
+fn uninstall_profile(
+    environment: &Environment,
+    inventory: &hosted::Inventory,
+    profile: &Profile,
+) -> bool {
+    let mut removed = false;
+    let mut failed = false;
+    for harness in inventory.local_harnesses(environment) {
+        let result = config::inspect(harness, environment).and_then(|state| match state {
+            config::State::Current(registration) | config::State::ManagedDrift(registration)
+                if registration.profile == *profile =>
+            {
+                config::uninstall(harness, environment)
+            }
+            _ => Ok(false),
+        });
+        match result {
+            Ok(true) => {
+                println!("[removed] {} MCP registration", harness.label());
+                removed = true;
+            }
+            Ok(false) => {}
+            Err(error) => {
+                println!(
+                    "{} Could not remove the {} MCP registration: {error:#}",
+                    error_status(),
+                    harness.label()
+                );
+                failed = true;
+            }
+        }
+    }
+    let (removed_hosted, failed_hosted) = uninstall_hosted(environment, inventory, Some(profile));
+    if !removed && !removed_hosted && !failed && !failed_hosted {
+        println!("No MCP entries use the {}.", profile.label());
+    }
+    failed || failed_hosted
+}
+
 /// Removes the hosted entries of `profile`, or every hosted entry. Reports
-/// each failure and goes on. Returns whether any removal failed.
+/// each failure and goes on. Returns whether any entry was removed and
+/// whether any removal failed.
 fn uninstall_hosted(
     environment: &Environment,
     inventory: &hosted::Inventory,
     profile: Option<&Profile>,
-) -> bool {
+) -> (bool, bool) {
     let mut removed = false;
     let mut failed = false;
     for (harness, found, entry) in inventory.managed() {
@@ -1085,13 +1126,7 @@ fn uninstall_hosted(
             }
         }
     }
-    if !removed
-        && !failed
-        && let Some(profile) = profile
-    {
-        println!("No hosted MCP entries use the {}.", profile.label());
-    }
-    failed
+    (removed, failed)
 }
 
 fn uninstall_environment(
@@ -1177,7 +1212,7 @@ fn uninstall_environment(
         }
     }
 
-    if uninstall_hosted(environment, inventory, None) {
+    if uninstall_hosted(environment, inventory, None).1 {
         println!(
             "Removed the Sift agent skills and local MCP registrations; some hosted MCP entries remain."
         );

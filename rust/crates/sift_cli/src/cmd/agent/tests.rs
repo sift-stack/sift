@@ -851,6 +851,40 @@ fn uninstall_removes_only_sift_json_entry() {
 }
 
 #[test]
+fn profile_uninstall_removes_only_that_profiles_local_entry() {
+    let directory = TempDir::new("sift-cli-agent-profile-uninstall").unwrap();
+    let environment = Environment::for_test(
+        directory.path().to_path_buf(),
+        directory.path().join("bin/sift-cli"),
+        vec![Harness::Cursor],
+    );
+    let path = directory.path().join(".cursor/mcp.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(
+        &path,
+        r#"{"mcpServers":{"sift":{"command":"sift-cli","args":["mcp","--profile","vast"]}}}"#,
+    )
+    .unwrap();
+    let inventory = hosted::Inventory::load(&environment);
+
+    assert!(!super::uninstall_profile(
+        &environment,
+        &inventory,
+        &Profile::Named("dev".to_string())
+    ));
+    let value: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert!(value["mcpServers"].get("sift").is_some());
+
+    assert!(!super::uninstall_profile(
+        &environment,
+        &inventory,
+        &Profile::Named("vast".to_string())
+    ));
+    let value: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert!(value["mcpServers"].get("sift").is_none());
+}
+
+#[test]
 fn install_preflight_keeps_every_target_unchanged_on_conflict() {
     let directory = TempDir::new("sift-cli-agent-install-preflight").unwrap();
     let environment = Environment::for_test(

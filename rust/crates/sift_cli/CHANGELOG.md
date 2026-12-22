@@ -24,8 +24,8 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 - `sift-cli agent update --hosted` moves Claude Code and Codex from the local
   MCP server to hosted MCP, keeping the profile and access mode.
 - **Breaking:** `sift-cli --profile <name> agent uninstall` now removes only
-  that profile's hosted MCP entries. Run `sift-cli agent uninstall` without
-  `--profile` to remove everything.
+  the local and hosted MCP entries that use that profile, and keeps the skills.
+  Run `sift-cli agent uninstall` without `--profile` to remove everything.
 
 ## [v0.9.3] - December 14, 2026
 
