@@ -187,7 +187,7 @@ class TestEvaluateRulesPreview:
         client = _client_with_stub(preview_stub)
         start = Timestamp(seconds=1, nanos=123)
         end = Timestamp(seconds=2, nanos=456)
-        preview_stub.EvaluateRulesPreview.return_value = EvaluateRulesPreviewResponse(
+        response = EvaluateRulesPreviewResponse(
             created_annotation_count=2,
             dry_run_annotations=[
                 DryRunAnnotationProto(
@@ -200,12 +200,17 @@ class TestEvaluateRulesPreview:
                 DryRunAnnotationProto(name="Low pressure", start_time=start, end_time=end),
             ],
         )
+        preview_stub.EvaluateRulesPreview.return_value = response
         result = await client.evaluate_rules_preview(run_id="run-1", rules=["r1", "r2"])
 
         assert result.annotation_count == 2
         first, second = result.annotations
         assert isinstance(first, RulePreviewAnnotation)
         assert first.rule_name == "Overheat"
+        assert first._proto is response.dry_run_annotations[0]
+        assert "_proto" not in first.model_dump()
+        assert isinstance(first.start_time, pd.Timestamp)
+        assert isinstance(first.end_time, pd.Timestamp)
         assert first.start_time == pd.Timestamp("1970-01-01T00:00:01.000000123Z")
         assert first.end_time == pd.Timestamp("1970-01-01T00:00:02.000000456Z")
         assert second.rule_name == "Low pressure"

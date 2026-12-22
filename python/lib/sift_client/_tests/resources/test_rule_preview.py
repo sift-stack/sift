@@ -45,6 +45,26 @@ def _loaded_rule(rule_id, version_id):
     return Rule.model_construct(id_=rule_id, rule_version=version, current_version_id="v2")
 
 
+def test_rule_preview_uses_loaded_version_and_window(sift_client, preview_rpc):
+    rule = _loaded_rule("rule-1", "v1")
+    rule._apply_client_to_instance(sift_client)
+    preview_rpc.return_value = EvaluateRulesPreviewResponse(created_annotation_count=3)
+
+    result = rule.preview(
+        run=Run.model_construct(id_="run-1"), start_time=0, end_time=60, organization_id="org"
+    )
+
+    preview_rpc.assert_awaited_once()
+    request = preview_rpc.call_args.args[0]
+    assert list(request.rule_versions.rule_version_ids) == ["v1"]
+    assert request.run_time_range.run.id == "run-1"
+    assert request.run_time_range.HasField("start_time")
+    assert request.run_time_range.start_time.seconds == 0
+    assert request.run_time_range.end_time.seconds == 60
+    assert request.organization_id == "org"
+    assert result.annotation_count == 3
+
+
 @pytest.mark.asyncio
 async def test_preview_loaded_rule_uses_its_version(sift_client, preview_rpc):
     await sift_client.async_.rules.preview(run="run-1", rules=_loaded_rule("rule-1", "v1"))
