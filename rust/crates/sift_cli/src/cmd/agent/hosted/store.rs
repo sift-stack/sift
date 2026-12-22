@@ -4,246 +4,269 @@
 //! `claude mcp`, because Claude Code rewrites that file while it runs. Codex
 //! entries are edited in `config.toml` directly, because `codex mcp add` cannot
 //! set a header helper and `codex mcp get` redacts it.
+//!
+//! Every write and rollback rereads the entry first and refuses to change one
+//! that sift-cli did not write, or that changed since sift-cli wrote it.
 
-use std::{fs, io::ErrorKind, path::Path};
+use std::{fs, path::Path};
 
-use anyhow::{Context as _, Result, anyhow, bail};
-use serde_json::{Value, json};
+use anyhow::{Result, anyhow, bail};
+use serde_json::{Map, Value, json};
 
 use super::HostedEntry;
 use crate::cmd::{
     agent::{
         Environment, Harness,
-        config::{SystemRunner, load_json, os_args, run_checked},
+        config::{SystemRunner, os_args, run_checked},
         files,
     },
-    config::{load_config, load_config_text},
+    config::load_config_text,
 };
 
-/// A `sift` or `sift-*` entry with a URL. `entry` is None when sift-cli did not
-/// write it.
+/// A `sift-*` entry, or a `sift` entry with a URL. A `sift` entry without one
+/// is the local server, which `config` manages. `entry` is None when sift-cli
+/// did not write it.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub(in crate::cmd::agent) struct Found {
     pub(in crate::cmd::agent) name: String,
-    pub(in crate::cmd::agent) url: String,
+    pub(in crate::cmd::agent) url: Option<String>,
     pub(in crate::cmd::agent) helper_command: Option<String>,
     pub(in crate::cmd::agent) entry: Option<HostedEntry>,
 }
 
-/// The state of one entry before a change, for rollback.
+/// One applied write or removal, for rollback. Entries are compared as JSON.
 #[derive(Debug)]
-pub(in crate::cmd::agent) enum Snapshot {
-    Claude {
-        name: String,
-        previous: Option<Value>,
-    },
-    Codex {
-        contents: Option<Vec<u8>>,
-    },
+pub(in crate::cmd::agent) struct Applied {
+    harness: Harness,
+    name: String,
+    previous: Option<Value>,
+    written: Option<Value>,
 }
 
 pub(in crate::cmd::agent) fn supports(harness: Harness) -> bool {
     matches!(harness, Harness::Claude | Harness::Codex)
 }
 
-fn is_sift_name(name: &str) -> bool {
-    name == "sift" || name.starts_with("sift-")
-}
-
 pub(in crate::cmd::agent) fn list(
     harness: Harness,
     environment: &Environment,
 ) -> Result<Vec<Found>> {
-    match harness {
-        Harness::Claude => list_claude(&environment.claude_config),
-        Harness::Codex => list_codex(&environment.codex_config),
-        _ => Ok(Vec::new()),
-    }
+    Ok(servers(harness, environment)?
+        .into_iter()
+        .filter_map(|(name, server)| found(harness, name, &server))
+        .collect())
 }
 
-pub(in crate::cmd::agent) fn snapshot(
-    harness: Harness,
-    environment: &Environment,
-    name: &str,
-) -> Result<Snapshot> {
-    match harness {
-        Harness::Claude => Ok(Snapshot::Claude {
-            name: name.to_string(),
-            previous: claude_servers(&environment.claude_config)?
-                .and_then(|mut servers| servers.remove(name)),
-        }),
-        Harness::Codex => Ok(Snapshot::Codex {
-            contents: load_config_text(&environment.codex_config)?.map(String::into_bytes),
-        }),
-        _ => bail!("{} has no hosted MCP entries", harness.label()),
-    }
-}
-
-pub(in crate::cmd::agent) fn restore(snapshot: &Snapshot, environment: &Environment) -> Result<()> {
-    match snapshot {
-        Snapshot::Claude { name, previous } => {
-            if claude_servers(&environment.claude_config)?.is_some_and(|s| s.contains_key(name)) {
-                claude_remove(name)?;
-            }
-            match previous {
-                Some(previous) => claude_add(name, previous),
-                None => Ok(()),
-            }
-        }
-        Snapshot::Codex { contents } => match contents {
-            Some(contents) => files::write_atomic(&environment.codex_config, contents),
-            None => match fs::remove_file(&environment.codex_config) {
-                Err(error) if error.kind() != ErrorKind::NotFound => {
-                    Err(error).with_context(|| {
-                        format!("failed to remove {}", environment.codex_config.display())
-                    })
-                }
-                _ => Ok(()),
-            },
-        },
-    }
-}
-
-impl Snapshot {
-    /// Whether the entry existed when the snapshot was taken.
-    pub(in crate::cmd::agent) fn existed(&self) -> bool {
-        match self {
-            Self::Claude { previous, .. } => previous.is_some(),
-            Self::Codex { .. } => true,
-        }
-    }
-}
-
-/// Adds the entry named `name`, or replaces it when `exists` is set.
+/// Adds or replaces the entry named `name`.
 pub(in crate::cmd::agent) fn write(
     harness: Harness,
     environment: &Environment,
     name: &str,
     url: &str,
     helper_command: &str,
-    exists: bool,
-) -> Result<()> {
-    match harness {
-        Harness::Claude => {
-            if exists {
-                claude_remove(name)?;
-            }
-            claude_add(
-                name,
-                &json!({ "type": "http", "url": url, "headersHelper": helper_command }),
-            )
-        }
-        Harness::Codex => edit_codex(&environment.codex_config, |servers| {
-            let table = servers
-                .entry(name)
-                .or_insert_with(|| toml_edit::Item::Table(toml_edit::Table::new()))
-                .as_table_like_mut()
-                .ok_or_else(|| anyhow!("`mcp_servers.{name}` is not a table"))?;
-            table.insert("url", toml_edit::value(url));
-            table.insert("http_headers_helper", toml_edit::value(helper_command));
-            Ok(())
-        }),
+) -> Result<Applied> {
+    let previous = owned_entry(harness, environment, name)?;
+    let written = match harness {
+        Harness::Claude => json!({ "type": "http", "url": url, "headersHelper": helper_command }),
+        Harness::Codex => json!({ "url": url, "http_headers_helper": helper_command }),
         _ => bail!("{} cannot run a header helper", harness.label()),
-    }
+    };
+    set(
+        harness,
+        environment,
+        name,
+        previous.as_ref(),
+        Some(&written),
+    )?;
+    Ok(Applied {
+        harness,
+        name: name.to_string(),
+        previous,
+        written: Some(written),
+    })
 }
 
 pub(in crate::cmd::agent) fn remove(
     harness: Harness,
     environment: &Environment,
     name: &str,
+) -> Result<Applied> {
+    let previous = owned_entry(harness, environment, name)?;
+    set(harness, environment, name, previous.as_ref(), None)?;
+    Ok(Applied {
+        harness,
+        name: name.to_string(),
+        previous,
+        written: None,
+    })
+}
+
+/// Puts back the entry an `Applied` replaced, unless something else has
+/// changed it since.
+pub(in crate::cmd::agent) fn undo(applied: &Applied, environment: &Environment) -> Result<()> {
+    let current = servers(applied.harness, environment)?.remove(&applied.name);
+    if current != applied.written {
+        bail!(
+            "{} MCP entry `{}` changed after sift-cli wrote it, so it was left as it is",
+            applied.harness.label(),
+            applied.name
+        );
+    }
+    set(
+        applied.harness,
+        environment,
+        &applied.name,
+        current.as_ref(),
+        applied.previous.as_ref(),
+    )
+}
+
+/// The current entry `name`, if sift-cli wrote it. Fails for an entry that
+/// sift-cli did not write.
+fn owned_entry(harness: Harness, environment: &Environment, name: &str) -> Result<Option<Value>> {
+    let Some(server) = servers(harness, environment)?.remove(name) else {
+        return Ok(None);
+    };
+    match found(harness, name.to_string(), &server) {
+        Some(Found { entry: Some(_), .. }) => Ok(Some(server)),
+        _ => bail!(
+            "{} has a `{name}` MCP entry that sift-cli did not write",
+            harness.label()
+        ),
+    }
+}
+
+/// Replaces `current` with `next` in the client's config.
+fn set(
+    harness: Harness,
+    environment: &Environment,
+    name: &str,
+    current: Option<&Value>,
+    next: Option<&Value>,
 ) -> Result<()> {
     match harness {
-        Harness::Claude => claude_remove(name),
+        Harness::Claude => {
+            if current.is_some() {
+                claude_remove(name)?;
+            }
+            let Some(next) = next else {
+                return Ok(());
+            };
+            if let Err(error) = claude_add(name, next) {
+                // Put back what `claude mcp remove` deleted.
+                if let Some(current) = current {
+                    claude_add(name, current).map_err(|restore| {
+                        anyhow!("{error:#}; restoring `{name}` also failed: {restore:#}")
+                    })?;
+                }
+                return Err(error);
+            }
+            Ok(())
+        }
         Harness::Codex => edit_codex(&environment.codex_config, |servers| {
-            servers.remove(name);
+            match next {
+                Some(next) => {
+                    servers.insert(name, toml_item(next)?);
+                }
+                None => {
+                    servers.remove(name);
+                }
+            }
             Ok(())
         }),
         _ => Ok(()),
     }
 }
 
-fn list_claude(path: &Path) -> Result<Vec<Found>> {
-    let Some(servers) = claude_servers(path)? else {
-        return Ok(Vec::new());
+fn found(harness: Harness, name: String, server: &Value) -> Option<Found> {
+    if !(name == "sift" || name.starts_with("sift-")) {
+        return None;
+    }
+    let url = server
+        .get("url")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    if name == "sift" && url.is_none() {
+        return None;
+    }
+    let (helper_key, owned_shape) = match harness {
+        Harness::Claude => (
+            "headersHelper",
+            server.get("type").and_then(Value::as_str) == Some("http")
+                && only_keys(server, &["type", "url", "headersHelper"]),
+        ),
+        Harness::Codex => (
+            "http_headers_helper",
+            only_keys(server, &["url", "http_headers_helper"]),
+        ),
+        _ => return None,
     };
-    Ok(servers
-        .into_iter()
-        .filter(|(name, _)| is_sift_name(name))
-        .filter_map(|(name, server)| {
-            let url = server.get("url")?.as_str()?.to_string();
-            let helper_command = server
-                .get("headersHelper")
-                .and_then(Value::as_str)
-                .map(str::to_string);
-            let entry = helper_command
-                .as_deref()
-                .filter(|_| server.get("type").and_then(Value::as_str) == Some("http"))
-                .filter(|_| server.get("headers").is_none_or(empty_object))
-                .and_then(|helper| HostedEntry::parse(&url, helper));
-            Some(Found {
-                name,
-                url,
-                helper_command,
-                entry,
-            })
-        })
-        .collect())
+    let helper_command = server
+        .get(helper_key)
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let entry = match (&url, &helper_command) {
+        (Some(url), Some(helper)) if owned_shape => HostedEntry::parse(&name, url, helper),
+        _ => None,
+    };
+    Some(Found {
+        name,
+        url,
+        helper_command,
+        entry,
+    })
 }
 
-fn list_codex(path: &Path) -> Result<Vec<Found>> {
-    let Some(config) = load_config(path)? else {
-        return Ok(Vec::new());
-    };
-    let Some(servers) = config.get("mcp_servers").and_then(toml::Value::as_table) else {
-        return Ok(Vec::new());
-    };
-    Ok(servers
-        .iter()
-        .filter(|(name, _)| is_sift_name(name))
-        .filter_map(|(name, server)| {
-            let server = server.as_table()?;
-            let url = server.get("url")?.as_str()?.to_string();
-            let static_auth = ["bearer_token_env_var", "http_headers", "env_http_headers"]
-                .iter()
-                .any(|key| server.contains_key(*key));
-            let helper_command = server
-                .get("http_headers_helper")
-                .and_then(toml::Value::as_str)
-                .map(str::to_string);
-            let entry = helper_command
-                .as_deref()
-                .filter(|_| !static_auth)
-                .and_then(|helper| HostedEntry::parse(&url, helper));
-            Some(Found {
-                name: name.clone(),
-                url,
-                helper_command,
-                entry,
-            })
-        })
-        .collect())
+fn only_keys(server: &Value, allowed: &[&str]) -> bool {
+    server
+        .as_object()
+        .is_some_and(|server| server.keys().all(|key| allowed.contains(&key.as_str())))
 }
 
-fn empty_object(value: &Value) -> bool {
-    value.as_object().is_some_and(serde_json::Map::is_empty)
+/// The client's MCP servers as JSON. Empty when the config does not exist.
+fn servers(harness: Harness, environment: &Environment) -> Result<Map<String, Value>> {
+    let (path, key) = match harness {
+        Harness::Claude => (&environment.claude_config, "mcpServers"),
+        Harness::Codex => (&environment.codex_config, "mcp_servers"),
+        _ => return Ok(Map::new()),
+    };
+    let Some(text) = load_config_text(path)?.filter(|text| !text.trim().is_empty()) else {
+        return Ok(Map::new());
+    };
+    let mut config: Value = match harness {
+        Harness::Claude => serde_json::from_str(&text)
+            .map_err(|_| anyhow!("{} is not valid JSON", path.display()))?,
+        _ => {
+            let table: toml::Table = text
+                .parse()
+                .map_err(|_| anyhow!("{} is not valid TOML", path.display()))?;
+            serde_json::to_value(table)?
+        }
+    };
+    Ok(match config.get_mut(key).map(Value::take) {
+        Some(Value::Object(servers)) => servers,
+        _ => Map::new(),
+    })
 }
 
-/// The user-scope `mcpServers` of Claude Code. None when the file or key is
-/// missing.
-fn claude_servers(path: &Path) -> Result<Option<serde_json::Map<String, Value>>> {
-    Ok(
-        match load_json(path)?.and_then(|mut config| config.remove("mcpServers")) {
-            Some(Value::Object(servers)) => Some(servers),
-            _ => None,
-        },
-    )
+fn toml_item(value: &Value) -> Result<toml_edit::Item> {
+    let table: toml::Table = serde_json::from_value(value.clone())?;
+    let document: toml_edit::DocumentMut = toml::to_string(&table)?.parse()?;
+    Ok(toml_edit::Item::Table(document.as_table().clone()))
 }
 
 fn edit_codex(path: &Path, edit: impl FnOnce(&mut toml_edit::Table) -> Result<()>) -> Result<()> {
+    if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+        bail!(
+            "{} is a symbolic link, which sift-cli does not edit. Replace the link with the file \
+             it points to, then try again.",
+            path.display()
+        );
+    }
     let contents = load_config_text(path)?.unwrap_or_default();
     let mut document: toml_edit::DocumentMut = contents
         .parse()
-        .with_context(|| format!("failed to parse {}", path.display()))?;
+        .map_err(|_| anyhow!("{} is not valid TOML", path.display()))?;
     let servers = document
         .entry("mcp_servers")
         .or_insert_with(|| {

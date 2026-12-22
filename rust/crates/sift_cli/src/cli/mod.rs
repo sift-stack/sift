@@ -152,7 +152,15 @@ pub enum AgentCmd {
     /// Print the profile's hosted MCP `Authorization` header as JSON. MCP
     /// clients run this as a header helper.
     #[command(hide = true)]
-    AuthHeaders,
+    AuthHeaders(AgentAuthHeadersArgs),
+}
+
+#[derive(clap::Args)]
+pub struct AgentAuthHeadersArgs {
+    /// The hosted MCP URL the client connects to, without its query. The key
+    /// is printed only when it is the profile's hosted MCP URL.
+    #[arg(long)]
+    pub endpoint: String,
 }
 
 #[derive(clap::Args)]

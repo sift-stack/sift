@@ -43,9 +43,12 @@ the CLI silently resolves.
 
 `install --hosted` writes a native HTTP entry for hosted Sift MCP into Claude
 Code and Codex, one per profile (`sift` or `sift-<profile>`). Its header helper
-runs `sift-cli agent auth-headers`, which prints only the profile's
-`Authorization` header as JSON, so the API key never enters client config. Keep
-anything else off that command's stdout. A client with a hosted entry is left
+runs `sift-cli agent auth-headers --endpoint <url>`, which prints only the
+profile's `Authorization` header as JSON, so the API key never enters client
+config. It refuses when the profile's `rest_uri` no longer matches the entry's
+URL, so a changed profile never sends its key to the old server. Keep anything
+else off that command's stdout. The helper command must run in both `sh` and
+`cmd`, so the binary path uses forward slashes and double quotes. A client with a hosted entry is left
 out of local-server handling, so update does not add the local `sift` entry
 back. `update --hosted` replaces local entries in Claude Code and Codex. The
 other clients cannot run a header helper and keep the local server.

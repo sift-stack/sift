@@ -129,11 +129,8 @@ fn google_client_lifecycle_manages_configs_and_skills() {
         "other-server"
     );
 
-    let uninstall = super::uninstall_environment(
-        &environment,
-        &hosted::Inventory::load(&environment).unwrap(),
-    )
-    .unwrap();
+    let uninstall =
+        super::uninstall_environment(&environment, &hosted::Inventory::load(&environment)).unwrap();
 
     assert_eq!(
         format!("{uninstall:?}"),
@@ -936,11 +933,7 @@ fn uninstall_preflight_keeps_every_target_unchanged_on_conflict() {
     )
     .unwrap();
 
-    super::uninstall_environment(
-        &environment,
-        &hosted::Inventory::load(&environment).unwrap(),
-    )
-    .unwrap();
+    super::uninstall_environment(&environment, &hosted::Inventory::load(&environment)).unwrap();
 
     assert!(skill_path.exists());
 }
@@ -956,11 +949,8 @@ fn uninstall_without_client_binary_removes_the_skill() {
     let skill_path = directory.path().join(".claude/skills/sift");
     skill::install(&skill_path).unwrap();
 
-    let exit = super::uninstall_environment(
-        &environment,
-        &hosted::Inventory::load(&environment).unwrap(),
-    )
-    .unwrap();
+    let exit =
+        super::uninstall_environment(&environment, &hosted::Inventory::load(&environment)).unwrap();
 
     assert_eq!(
         format!("{exit:?}"),

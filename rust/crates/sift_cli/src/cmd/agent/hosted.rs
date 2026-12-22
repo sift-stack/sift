@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail};
 
 use super::{
     Environment, Harness, Profile,
@@ -18,7 +18,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-pub(super) use store::{Found, Snapshot, restore, snapshot, supports};
+pub(super) use store::{Applied, Found, supports, undo};
 
 const READ_ONLY_QUERY: &str = "read-only=true";
 
@@ -27,26 +27,45 @@ pub(super) const NO_HOSTED_CREATE: &str = "Hosted Sift MCP cannot limit a connec
      creates. Use `--allow-write` to allow every action that the API key's permissions \
      allow, or `--read-only`.";
 
-/// Every `sift` and `sift-*` HTTP entry in the detected Claude Code and Codex
-/// configs.
+/// Every `sift-*` entry, and every `sift` entry with a URL, in the detected
+/// Claude Code and Codex configs.
 pub(super) struct Inventory {
     found: Vec<(Harness, Found)>,
+    unreadable: Vec<(Harness, String)>,
 }
 
 impl Inventory {
-    pub(super) fn load(environment: &Environment) -> Result<Self> {
+    /// Reads every client's config. A config that cannot be read is reported
+    /// by `print_warnings` and treated as having no hosted entries.
+    pub(super) fn load(environment: &Environment) -> Self {
         let mut found = Vec::new();
+        let mut unreadable = Vec::new();
         for harness in &environment.harnesses {
-            for entry in store::list(*harness, environment)? {
-                found.push((*harness, entry));
+            match store::list(*harness, environment) {
+                Ok(entries) => found.extend(entries.into_iter().map(|entry| (*harness, entry))),
+                Err(error) => unreadable.push((*harness, format!("{error:#}"))),
             }
         }
-        Ok(Self { found })
+        Self { found, unreadable }
     }
 
-    /// Clients with at least one entry that sift-cli wrote. The local server
-    /// code leaves these clients alone.
-    pub(super) fn harnesses(&self) -> Vec<Harness> {
+    pub(super) fn print_warnings(&self) {
+        for (harness, error) in &self.unreadable {
+            println!(
+                "{} Could not read the {} config, so its hosted MCP entries were not checked: \
+                 {error}",
+                super::warning_status(),
+                harness.label()
+            );
+        }
+    }
+
+    pub(super) fn is_unreadable(&self, harness: Harness) -> bool {
+        self.unreadable.iter().any(|(h, _)| *h == harness)
+    }
+
+    /// Clients with at least one entry that sift-cli wrote.
+    pub(super) fn hosted_harnesses(&self) -> Vec<Harness> {
         let mut harnesses = self
             .managed()
             .map(|(harness, _, _)| harness)
@@ -61,15 +80,20 @@ impl Inventory {
             .filter_map(|(harness, found)| Some((*harness, found, found.entry.as_ref()?)))
     }
 
-    /// The detected clients without hosted entries, which keep the local server.
+    /// Clients whose `sift` entry, if any, is the local server. A hosted `sift`
+    /// entry takes that name, so those clients have no local entry.
     pub(super) fn local_harnesses(&self, environment: &Environment) -> Vec<Harness> {
-        let hosted = self.harnesses();
         environment
             .harnesses
             .iter()
-            .filter(|harness| !hosted.contains(harness))
+            .filter(|harness| self.get(**harness, "sift").is_none())
             .copied()
             .collect()
+    }
+
+    pub(super) fn has_hosted(&self, harness: Harness, profile: &Profile) -> bool {
+        self.managed()
+            .any(|(h, _, entry)| h == harness && entry.profile == *profile)
     }
 
     /// An error when `name` is an entry that sift-cli did not write, which a
@@ -136,24 +160,25 @@ impl Change {
     pub(super) fn is_current(&self, found: &Found, environment: &Environment) -> bool {
         match &self.action {
             Action::Write { entry, url } => {
-                found.url == *url
+                found.url.as_deref() == Some(url.as_str())
                     && found.helper_command.as_deref()
-                        == Some(entry.helper_command(&environment.current_exe).as_str())
+                        == entry
+                            .helper_command(&environment.current_exe, url)
+                            .ok()
+                            .as_deref()
             }
             Action::Remove => false,
         }
     }
 
-    /// `exists` says whether the entry is already in the client's config.
-    pub(super) fn apply(&self, environment: &Environment, exists: bool) -> Result<()> {
+    pub(super) fn apply(&self, environment: &Environment) -> Result<Applied> {
         match &self.action {
             Action::Write { entry, url } => store::write(
                 self.harness,
                 environment,
                 &self.name,
                 url,
-                &entry.helper_command(&environment.current_exe),
-                exists,
+                &entry.helper_command(&environment.current_exe, url)?,
             ),
             Action::Remove => store::remove(self.harness, environment, &self.name),
         }
@@ -243,42 +268,55 @@ impl HostedEntry {
     }
 
     /// The header helper command for `sift_cli`, the absolute path of this
-    /// binary. Clients run it through a shell.
-    pub(super) fn helper_command(&self, sift_cli: &Path) -> String {
-        let mut command = shell_quote(&sift_cli.to_string_lossy());
+    /// binary, and the entry's `url`. Clients run it through `sh` or `cmd`.
+    /// The command passes the URL without its query, so `auth-headers` refuses
+    /// to send the key once the profile points somewhere else.
+    pub(super) fn helper_command(&self, sift_cli: &Path, url: &str) -> Result<String> {
+        let sift_cli = sift_cli.to_string_lossy();
+        // `sh` reads backslashes as escapes; Windows accepts forward slashes.
+        let sift_cli = if cfg!(windows) {
+            sift_cli.replace('\\', "/")
+        } else {
+            sift_cli.into_owned()
+        };
+        let mut command = shell_word(&sift_cli)?;
         if let Profile::Named(profile) = &self.profile {
             command.push_str(" --profile ");
             command.push_str(profile);
         }
-        command.push_str(" agent auth-headers");
-        command
+        command.push_str(" agent auth-headers --endpoint ");
+        command.push_str(&shell_word(without_query(url))?);
+        Ok(command)
     }
 
-    /// Reads an entry back from its URL and helper command. None when either
-    /// was not written by [`HostedEntry`].
-    pub(super) fn parse(url: &str, helper_command: &str) -> Option<Self> {
+    /// Reads back the entry named `name` from its URL and helper command. None
+    /// when sift-cli did not write it under that name.
+    pub(super) fn parse(name: &str, url: &str, helper_command: &str) -> Option<Self> {
         let allow_write = allow_write_from_url(url)?;
         let words = shell_words(helper_command)?;
         let (command, args) = words.split_first()?;
         if !is_sift_cli(command) {
             return None;
         }
-        let profile = match args {
-            [agent, auth] if agent == "agent" && auth == "auth-headers" => Profile::Default,
-            [flag, profile, agent, auth]
-                if flag == "--profile"
-                    && valid_profile_name(profile)
-                    && agent == "agent"
-                    && auth == "auth-headers" =>
-            {
-                Profile::Named(profile.clone())
+        let (profile, rest) = match args {
+            [flag, profile, rest @ ..] if flag == "--profile" && valid_profile_name(profile) => {
+                (Profile::Named(profile.clone()), rest)
             }
-            _ => return None,
+            rest => (Profile::Default, rest),
         };
-        Some(Self {
+        let [agent, auth, flag, endpoint] = rest else {
+            return None;
+        };
+        let entry = Self {
             profile,
             allow_write,
-        })
+        };
+        (agent == "agent"
+            && auth == "auth-headers"
+            && flag == "--endpoint"
+            && endpoint == without_query(url)
+            && entry.server_name() == name)
+            .then_some(entry)
     }
 }
 
@@ -291,22 +329,33 @@ fn valid_profile_name(profile: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// The hosted MCP URL under `rest_uri`. Fails when `rest_uri` is not a URL or
-/// has a query or fragment, which would hide the read-only query.
+/// The hosted MCP URL under `rest_uri`. Fails when `rest_uri` is not an HTTP
+/// URL, holds credentials, or has a query or fragment. Errors never repeat
+/// `rest_uri`, which may hold credentials.
 fn endpoint(rest_uri: &str, allow_write: bool) -> Result<String> {
     let mut url = reqwest::Url::parse(rest_uri)
-        .with_context(|| format!("the profile's rest_uri `{rest_uri}` is not a valid URL"))?;
+        .map_err(|_| anyhow!("the profile's rest_uri is not a valid URL"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        bail!("the profile's rest_uri must be an http or https URL");
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        bail!("the profile's rest_uri must not contain a user name or password");
+    }
     if url.query().is_some() || url.fragment().is_some() {
-        bail!("the profile's rest_uri `{rest_uri}` must not have a query or fragment");
+        bail!("the profile's rest_uri must not have a query or fragment");
     }
     url.path_segments_mut()
-        .map_err(|()| anyhow!("the profile's rest_uri `{rest_uri}` is not an HTTP URL"))?
+        .map_err(|()| anyhow!("the profile's rest_uri is not an HTTP URL"))?
         .pop_if_empty()
         .push("mcp");
     if !allow_write {
         url.set_query(Some(READ_ONLY_QUERY));
     }
     Ok(url.into())
+}
+
+fn without_query(url: &str) -> &str {
+    url.split_once('?').map_or(url, |(base, _)| base)
 }
 
 /// Whether an entry URL allows writes. None for a URL that `endpoint` does not
@@ -325,28 +374,44 @@ fn allow_write_from_url(url: &str) -> Option<bool> {
 
 /// Prints the profile's `Authorization` header as a JSON object, the format
 /// that MCP client header helpers read from stdout.
-pub fn auth_headers(ctx: &Context) -> Result<()> {
+///
+/// Fails without printing the key when `expected_endpoint`, the URL the client
+/// connects to, is not the profile's hosted MCP URL.
+pub fn auth_headers(ctx: &Context, expected_endpoint: &str) -> Result<()> {
+    if endpoint(&ctx.rest_uri, true)? != expected_endpoint {
+        bail!(
+            "This hosted MCP entry connects to {expected_endpoint}, which is not the profile's \
+             rest_uri, so the API key was not sent. Run `sift-cli agent update` to update the \
+             entry."
+        );
+    }
     let headers = serde_json::json!({ "Authorization": format!("Bearer {}", ctx.api_key) });
     println!("{headers}");
     Ok(())
 }
 
-/// Quotes `value` for a POSIX shell when it has characters a shell would
-/// interpret.
-fn shell_quote(value: &str) -> String {
-    let plain = !value.is_empty()
-        && value
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "/._-+:@%,=".contains(c));
-    if plain {
-        value.to_string()
-    } else {
-        format!("'{}'", value.replace('\'', r"'\''"))
-    }
+/// Characters that mean the same in `sh` and `cmd` without quotes.
+fn plain_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "/._-+:@".contains(c)
 }
 
-/// Splits a command made of plain and single-quoted words, the forms that
-/// `shell_quote` writes. None for any other shell syntax.
+/// `value` as one word for both `sh` and `cmd`: bare, or in double quotes.
+/// Fails for characters that either shell expands inside double quotes.
+fn shell_word(value: &str) -> Result<String> {
+    if !value.is_empty() && value.chars().all(plain_char) {
+        return Ok(value.to_string());
+    }
+    if let Some(c) = value
+        .chars()
+        .find(|c| "\"$`\\%!^".contains(*c) || c.is_control())
+    {
+        bail!("`{value}` contains `{c}`, which a header helper command cannot quote safely");
+    }
+    Ok(format!("\"{value}\""))
+}
+
+/// Splits a command made of bare and double-quoted words, the forms that
+/// `shell_word` writes. None for any other shell syntax.
 fn shell_words(command: &str) -> Option<Vec<String>> {
     let mut words = Vec::new();
     let mut word = String::new();
@@ -359,20 +424,17 @@ fn shell_words(command: &str) -> Option<Vec<String>> {
                 in_word = false;
             }
             ' ' => {}
-            '\'' => {
+            '"' => {
                 in_word = true;
                 loop {
                     match chars.next()? {
-                        '\'' => break,
+                        '"' => break,
+                        c if "$`\\%!^".contains(c) || c.is_control() => return None,
                         c => word.push(c),
                     }
                 }
             }
-            '\\' => {
-                in_word = true;
-                word.push(chars.next()?);
-            }
-            c if c.is_ascii_alphanumeric() || "/._-+:@%,=".contains(c) || !c.is_ascii() => {
+            c if plain_char(c) => {
                 in_word = true;
                 word.push(c);
             }
