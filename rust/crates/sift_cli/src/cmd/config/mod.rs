@@ -533,7 +533,7 @@ fn config_file_path(from_env: Option<OsString>) -> Result<PathBuf> {
 
 /// The config file's text, or None when it does not exist. Any other failure,
 /// such as a directory at the path, is an error that names the path.
-fn load_config_text(path: &Path) -> Result<Option<String>> {
+pub(super) fn load_config_text(path: &Path) -> Result<Option<String>> {
     match read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),

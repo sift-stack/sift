@@ -26,31 +26,43 @@ skill:
 - Run `sift-cli agent update` to refresh every detected client together. It
   preserves the existing profile, access mode, and update-check setting. Use
   `--disable-update-check` or `--enable-update-check` to change the setting for
-  every client.
+  every client. With `--profile <name>` before `agent`, or with
+  `--default-profile`, it refreshes only the entries that use that profile.
 - If the CLI is outdated, relay the exact curl or PowerShell installer printed
   by `agent doctor` or `agent update`. After the user updates `sift-cli`, rerun
   `sift-cli agent update`.
 - Never repair or update only one detected client. If doctor reports mixed
   access modes, ask the user to choose `sift-cli agent update --read-only`,
   `--allow-create`, or `--allow-destructive`. If it reports mixed profiles,
-  ask for the intended profile and use `sift-cli agent update --profile <name>`
-  or `sift-cli agent update --default-profile`. For mixed update-check settings,
+  run `sift-cli --profile <name> agent update` or
+  `sift-cli agent update --default-profile` once for each profile. To move the
+  local server to another profile, run `sift-cli agent uninstall`, then
+  `sift-cli agent install --profile <name>`. For mixed update-check settings,
   use `--enable-update-check` or `--disable-update-check`.
 
 ## Hosted MCP
 
-`sift-cli agent install --remote` registers every detected client against
-hosted Sift MCP through `sift-cli mcp --remote`. The CLI adds the profile's API
-key to each request, so the key is never in the client config. Hosted MCP must
-be enabled for the user's organization. Switch existing clients with
-`sift-cli agent update --remote`, and switch back with `--local`.
+Hosted Sift MCP must be enabled for the user's organization.
 
-Hosted MCP has two access levels: read-only (default) and write
-(`--allow-write`). It cannot limit a connection to creates, so a client with
-create access must choose `--allow-write` or `--read-only` before it moves to
-hosted MCP. Get explicit user approval before you run any command with
-`--allow-write`. Hosted MCP cannot read local files, so local upload and export
-to disk tools are not available in remote mode.
+- `sift-cli --profile <name> agent install --hosted` connects Claude Code and
+  Codex to hosted Sift MCP at the profile's `rest_uri`. Each profile gets its
+  own entry: `sift` for the default profile and `sift-<name>` for a named one,
+  so several environments can sit side by side.
+- The client gets the API key from the profile when it connects, through
+  `sift-cli agent auth-headers`. The key is not written to the client's config
+  or environment. Never run `auth-headers` yourself: it prints the API key.
+- Hosted entries are read-only unless `--allow-write` is set. `--allow-write`
+  allows every action that the API key's permissions allow. Hosted MCP has no
+  create-only level, so `--allow-create` is not supported. Get explicit
+  approval before you add `--allow-write`.
+- `sift-cli agent update --hosted` replaces the local MCP entry in Claude Code
+  and Codex with a hosted entry for the same profile and access mode.
+- Cursor, Gemini CLI, Antigravity CLI, and OpenCode cannot get the key from a
+  profile. Install prints the URL to configure by hand. Do not write an API
+  key into their config for the user.
+- `sift-cli --profile <name> agent uninstall` removes only that profile's
+  hosted entries.
+- Ask the user to restart the client after any change.
 
 ## Access modes
 
@@ -78,6 +90,10 @@ When a call is blocked:
 
 Never widen access silently. Restore safe mode with
 `sift-cli agent update --read-only`.
+
+Hosted entries have two tiers: read-only and write. Widen a hosted entry with
+`sift-cli --profile <name> agent update --allow-write`, after the same
+approval steps.
 
 ## Access modes are the ceiling for the whole session
 

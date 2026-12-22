@@ -5,7 +5,10 @@ use crossterm::style::Stylize;
 use serde_json::Value;
 use tempdir::TempDir;
 
-use super::{AccessMode, Environment, Harness, Inference, Profile, Registration, config, skill};
+use super::{
+    AccessMode, Changes, Environment, Harness, Inference, Profile, Registration, config, hosted,
+    skill,
+};
 
 fn environment(harnesses: Vec<Harness>) -> (TempDir, Environment) {
     let directory = TempDir::new("sift-cli-agent-tests").unwrap();
@@ -18,6 +21,13 @@ fn environment(harnesses: Vec<Harness>) -> (TempDir, Environment) {
 
 fn default_registration(access: AccessMode) -> Registration {
     Registration::new(access, Profile::Default)
+}
+
+fn local_changes(environment: &Environment, access: AccessMode) -> Changes {
+    Changes {
+        local: Some((default_registration(access), environment.harnesses.clone())),
+        ..Changes::default()
+    }
 }
 
 fn named_registration(access: AccessMode, profile: &str) -> Registration {
@@ -82,7 +92,7 @@ fn google_client_lifecycle_manages_configs_and_skills() {
     let install = super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         None,
     )
     .unwrap();
@@ -119,7 +129,11 @@ fn google_client_lifecycle_manages_configs_and_skills() {
         "other-server"
     );
 
-    let uninstall = super::uninstall_environment(&environment).unwrap();
+    let uninstall = super::uninstall_environment(
+        &environment,
+        &hosted::Inventory::load(&environment).unwrap(),
+    )
+    .unwrap();
 
     assert_eq!(
         format!("{uninstall:?}"),
@@ -159,7 +173,7 @@ fn antigravity_empty_mcp_config_file_is_missing_and_installs_cleanly() {
     let install = super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         None,
     )
     .unwrap();
@@ -221,7 +235,7 @@ fn install_without_client_binaries_installs_the_skill_and_skips_registration() {
     let exit = super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         None,
     )
     .unwrap();
@@ -249,7 +263,7 @@ fn install_with_path_and_no_clients_installs_only_there() {
     let exit = super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         Some(&skill_dir),
     )
     .unwrap();
@@ -280,7 +294,7 @@ fn install_with_path_accepts_an_existing_empty_directory() {
     let exit = super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         Some(&skill_dir),
     )
     .unwrap();
@@ -305,7 +319,7 @@ fn install_with_path_adds_to_detected_clients() {
     super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         Some(&skill_dir),
     )
     .unwrap();
@@ -621,7 +635,7 @@ fn malformed_config_container_is_caught_during_preflight() {
     super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         None,
     )
     .unwrap();
@@ -648,7 +662,7 @@ fn invalid_json_is_not_skipped_during_install_preflight() {
     let exit = super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         None,
     )
     .unwrap();
@@ -723,62 +737,6 @@ fn destructive_install_updates_every_json_backed_client() {
         config::inspect(Harness::OpenCode, &environment).unwrap(),
         config::State::Current(registration)
     );
-}
-
-#[test]
-fn remote_install_registers_hosted_mcp_for_every_json_backed_client() {
-    let directory = TempDir::new("sift-cli-agent-remote-install").unwrap();
-    let environment = Environment::for_test(
-        directory.path().to_path_buf(),
-        directory.path().join("bin/sift-cli"),
-        vec![Harness::Cursor, Harness::OpenCode],
-    );
-
-    let registration = default_registration(AccessMode::Destructive).with_remote(true);
-    config::install(Harness::Cursor, &environment, &registration).unwrap();
-    config::install(Harness::OpenCode, &environment, &registration).unwrap();
-
-    let cursor: Value = serde_json::from_str(
-        &fs::read_to_string(directory.path().join(".cursor/mcp.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        cursor["mcpServers"]["sift"]["args"],
-        serde_json::json!(["mcp", "--remote", "--allow-write"])
-    );
-    for harness in [Harness::Cursor, Harness::OpenCode] {
-        assert_eq!(
-            config::inspect(harness, &environment).unwrap(),
-            config::State::Current(registration.clone())
-        );
-    }
-}
-
-#[test]
-fn hosted_mcp_rejects_create_only_access() {
-    assert_eq!(
-        AccessMode::Destructive.check_connection(true).unwrap(),
-        AccessMode::Destructive
-    );
-    assert_eq!(
-        AccessMode::Create.check_connection(false).unwrap(),
-        AccessMode::Create
-    );
-    let error = AccessMode::Create.check_connection(true).unwrap_err();
-    assert!(error.to_string().contains("--allow-write"), "{error}");
-}
-
-#[test]
-fn remote_install_and_update_flags_parse() {
-    let parse = |args: &[&str]| {
-        crate::cli::Args::try_parse_from(["sift-cli", "agent"].iter().chain(args)).is_ok()
-    };
-    assert!(parse(&["install", "--remote", "--allow-write"]));
-    assert!(!parse(&["install", "--allow-write"]));
-    assert!(parse(&["update", "--remote"]));
-    assert!(parse(&["update", "--local", "--allow-write"]));
-    assert!(!parse(&["update", "--remote", "--local"]));
-    assert!(!parse(&["update", "--allow-write", "--read-only"]));
 }
 
 #[test]
@@ -914,7 +872,7 @@ fn install_preflight_keeps_every_target_unchanged_on_conflict() {
     super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         None,
     )
     .unwrap();
@@ -945,7 +903,7 @@ fn failed_later_client_install_rolls_back_earlier_clients_and_skills() {
     let result = super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         None,
     );
 
@@ -978,7 +936,11 @@ fn uninstall_preflight_keeps_every_target_unchanged_on_conflict() {
     )
     .unwrap();
 
-    super::uninstall_environment(&environment).unwrap();
+    super::uninstall_environment(
+        &environment,
+        &hosted::Inventory::load(&environment).unwrap(),
+    )
+    .unwrap();
 
     assert!(skill_path.exists());
 }
@@ -994,7 +956,11 @@ fn uninstall_without_client_binary_removes_the_skill() {
     let skill_path = directory.path().join(".claude/skills/sift");
     skill::install(&skill_path).unwrap();
 
-    let exit = super::uninstall_environment(&environment).unwrap();
+    let exit = super::uninstall_environment(
+        &environment,
+        &hosted::Inventory::load(&environment).unwrap(),
+    )
+    .unwrap();
 
     assert_eq!(
         format!("{exit:?}"),

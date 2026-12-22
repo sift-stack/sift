@@ -36,7 +36,6 @@ parquet = { workspace = true }
 pbjson-types = { workspace = true }
 percent-encoding = { workspace = true }
 reqwest = { workspace = true, features = ["json"] }
-rmcp = { version = "3.12.0", features = ["client", "transport-io", "transport-streamable-http-client-reqwest"] }
 semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -48,6 +47,7 @@ sift_rs = { workspace = true }
 tokio = { workspace = true, features = ["full", "net", "time"] }
 tokio-stream = { workspace = true }
 toml = { workspace = true }
+toml_edit = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 zip = { workspace = true }
@@ -59,4 +59,3 @@ include_dir.workspace = true
 indoc = { workspace = true }
 bytes = { workspace = true }
 tempdir = { workspace = true }
-rmcp = { version = "3.12.0", features = ["transport-streamable-http-server"] }

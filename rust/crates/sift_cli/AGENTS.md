@@ -24,7 +24,7 @@ The skill is embedded at compile time, so rebuild `sift-cli` after changing it.
 Install and update operate on every detected supported client. They preflight
 all targets before writing and refuse to overwrite an unmanaged same-name skill
 or MCP entry. Doctor checks installed files, client configs, and Sift profiles.
-Doctor does not write files. It treats a missing `app_uri` as an error when a client uses the local server.
+Doctor does not write files. It treats a missing required `app_uri` as an error.
 It prints the config command. Uninstall removes only identifiable Sift content.
 Do not add a state file or version tracking.
 
@@ -34,20 +34,21 @@ can load an incomplete old profile so the user can recover it.
 Install defaults every MCP registration to read-only. Install accepts
 `--allow-destructive` as an explicit opt-in. Install uses the default Sift
 profile unless `--profile <name>` selects a named profile. An ordinary update
-preserves the single access mode and profile discovered from the managed client
-configs. Update accepts `--allow-destructive` or `--read-only` to switch access,
-`--profile <name>` to switch to a named profile, and `--default-profile` to
-switch back to the default; each change applies to every detected client.
-Doctor reports both settings. Mixed modes or profiles are errors rather than
-values the CLI silently resolves.
+preserves the access mode and profile discovered from the managed client
+configs. Update accepts `--allow-destructive` or `--read-only` to switch access.
+`--profile <name>` and `--default-profile` limit an update to the entries that
+use that profile; update never moves an entry to another profile. Doctor
+reports both settings. Mixed modes or profiles are errors rather than values
+the CLI silently resolves.
 
-`mcp --remote` forwards stdio MCP traffic to hosted MCP at `<rest_uri>/mcp` and
-adds the profile's API key, so the key never appears in a client config. It
-connects with `?read-only=true` unless `--allow-write` or `--allow-destructive`
-is set. Hosted MCP has one write level, so `--remote --allow-create` is an
-error, never a silent upgrade. Install accepts `--remote`. Update accepts
-`--remote` or `--local` to switch every client; otherwise it preserves the
-discovered connection. Mixed local and hosted clients are an error.
+`install --hosted` writes a native HTTP entry for hosted Sift MCP into Claude
+Code and Codex, one per profile (`sift` or `sift-<profile>`). Its header helper
+runs `sift-cli agent auth-headers`, which prints only the profile's
+`Authorization` header as JSON, so the API key never enters client config. Keep
+anything else off that command's stdout. A client with a hosted entry is left
+out of local-server handling, so update does not add the local `sift` entry
+back. `update --hosted` replaces local entries in Claude Code and Codex. The
+other clients cannot run a header helper and keep the local server.
 
 The `agent` command and `mcp` sidecar ship in every build. The prior `mcp`
 Cargo feature was removed in 0.4.0.

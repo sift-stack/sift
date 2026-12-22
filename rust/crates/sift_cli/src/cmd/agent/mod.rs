@@ -1,5 +1,6 @@
 mod config;
 mod files;
+mod hosted;
 mod skill;
 
 #[cfg(test)]
@@ -15,6 +16,9 @@ use std::{
 use anyhow::{Context, Result, anyhow, bail};
 use crossterm::style::{StyledContent, Stylize};
 use semver::Version;
+
+use hosted::HostedEntry;
+pub use hosted::auth_headers;
 
 use crate::{
     cli::{AgentInstallArgs, AgentUpdateArgs},
@@ -48,15 +52,6 @@ impl AccessMode {
             Self::Create => "create tools enabled",
             Self::Destructive => "destructive tools enabled",
         }
-    }
-
-    /// Rejects `Create` on hosted MCP, which has no create-only level. Hosted
-    /// write access is `Destructive`, written as `--allow-write`.
-    fn check_connection(self, remote: bool) -> Result<Self> {
-        if remote && self == Self::Create {
-            return Err(anyhow!(crate::cmd::mcp::remote::NO_HOSTED_CREATE));
-        }
-        Ok(self)
     }
 }
 
@@ -101,7 +96,6 @@ pub(super) struct Registration {
     access: AccessMode,
     profile: Profile,
     disable_update_check: bool,
-    remote: bool,
 }
 
 impl Registration {
@@ -110,7 +104,6 @@ impl Registration {
             access,
             profile,
             disable_update_check: false,
-            remote: false,
         }
     }
 
@@ -119,16 +112,8 @@ impl Registration {
         self
     }
 
-    fn with_remote(mut self, remote: bool) -> Self {
-        self.remote = remote;
-        self
-    }
-
     fn label(&self) -> String {
         let mut label = format!("{}, {}", self.access.label(), self.profile.label());
-        if self.remote {
-            label.push_str(", hosted MCP");
-        }
         if self.disable_update_check {
             label.push_str(", update check disabled");
         }
@@ -161,6 +146,10 @@ impl Harness {
 
 pub(super) struct Environment {
     home: PathBuf,
+    /// Claude Code's user config, `.claude.json` in `CLAUDE_CONFIG_DIR` or home.
+    claude_config: PathBuf,
+    /// Codex's `config.toml` in `CODEX_HOME`, or `~/.codex`.
+    codex_config: PathBuf,
     current_exe: PathBuf,
     path: OsString,
     harnesses: Vec<Harness>,
@@ -172,8 +161,18 @@ impl Environment {
         let current_exe =
             env::current_exe().context("failed to locate the running sift-cli executable")?;
         let path = env::var_os("PATH").unwrap_or_default();
+        let claude_config = env::var_os("CLAUDE_CONFIG_DIR")
+            .filter(|dir| !dir.is_empty())
+            .map_or_else(|| home.clone(), PathBuf::from)
+            .join(".claude.json");
+        let codex_config = env::var_os("CODEX_HOME")
+            .filter(|dir| !dir.is_empty())
+            .map_or_else(|| home.join(".codex"), PathBuf::from)
+            .join("config.toml");
         let mut environment = Self {
             home,
+            claude_config,
+            codex_config,
             current_exe,
             path,
             harnesses: Vec::new(),
@@ -238,6 +237,8 @@ impl Environment {
     #[cfg(test)]
     fn for_test(home: PathBuf, current_exe: PathBuf, harnesses: Vec<Harness>) -> Self {
         Self {
+            claude_config: home.join(".claude.json"),
+            codex_config: home.join(".codex").join("config.toml"),
             home,
             current_exe,
             path: OsString::new(),
@@ -247,27 +248,135 @@ impl Environment {
 }
 
 pub async fn install(profile: Option<String>, args: AgentInstallArgs) -> Result<ExitCode> {
-    let access = if args.allow_destructive || args.allow_write {
-        AccessMode::Destructive
-    } else if args.allow_create {
-        AccessMode::Create
+    let environment = Environment::discover()?;
+    let inventory = hosted::Inventory::load(&environment)?;
+    let profile = Profile::from_option(profile);
+    let changes = if args.hosted {
+        let allow_write = args.allow_write || args.allow_destructive;
+        if args.allow_create && !allow_write {
+            bail!(hosted::NO_HOSTED_CREATE);
+        }
+        plan_hosted_install(&environment, &inventory, profile, allow_write)?
     } else {
-        AccessMode::ReadOnly
+        let access = if args.allow_destructive {
+            AccessMode::Destructive
+        } else if args.allow_create {
+            AccessMode::Create
+        } else {
+            AccessMode::ReadOnly
+        };
+        let registration = Registration::new(access, profile)
+            .with_update_check_disabled(args.disable_update_check);
+        Changes::local(registration, &environment, &inventory)
     };
-    let access = access.check_connection(args.remote)?;
-    let registration = Registration::new(access, Profile::from_option(profile))
-        .with_update_check_disabled(args.disable_update_check)
-        .with_remote(args.remote);
-    let result = install_environment(
-        &Environment::discover()?,
-        "Installed",
-        &registration,
-        args.path.as_deref(),
-    )?;
+    let result = install_environment(&environment, "Installed", &changes, args.path.as_deref())?;
     if result == ExitCode::SUCCESS {
         print_install_update_notice().await;
     }
     Ok(result)
+}
+
+/// What an install or update writes.
+#[derive(Default)]
+struct Changes {
+    /// The local server registration, and the clients to write it to.
+    local: Option<(Registration, Vec<Harness>)>,
+    hosted: Vec<hosted::Change>,
+    /// Labels of hosted entries that already match and are left alone.
+    current: Vec<String>,
+    blockers: Vec<String>,
+    skipped: Vec<(Harness, String)>,
+    /// Clients that cannot run a header helper, and the URL to give them.
+    manual: Vec<Harness>,
+    manual_url: Option<String>,
+}
+
+impl Changes {
+    /// A local server registration for every client without hosted entries.
+    fn local(
+        registration: Registration,
+        environment: &Environment,
+        inventory: &hosted::Inventory,
+    ) -> Self {
+        let skipped = inventory
+            .harnesses()
+            .iter()
+            .map(|harness| {
+                (
+                    *harness,
+                    "it uses hosted Sift MCP; run `sift-cli agent update` to refresh it"
+                        .to_string(),
+                )
+            })
+            .collect();
+        Self {
+            local: Some((registration, inventory.local_harnesses(environment))),
+            skipped,
+            ..Self::default()
+        }
+    }
+}
+
+fn plan_hosted_install(
+    environment: &Environment,
+    inventory: &hosted::Inventory,
+    profile: Profile,
+    allow_write: bool,
+) -> Result<Changes> {
+    hosted::check_profile(&profile)?;
+    let entry = HostedEntry {
+        profile: profile.clone(),
+        allow_write,
+    };
+    let mut changes = Changes {
+        manual_url: Some(entry.profile_url()?),
+        ..Changes::default()
+    };
+    for harness in &environment.harnesses {
+        if !hosted::supports(*harness) {
+            changes.manual.push(*harness);
+            continue;
+        }
+        if let Some(detail) = hosted::unavailable(environment, *harness) {
+            changes.skipped.push((*harness, detail));
+            continue;
+        }
+        let mut change = hosted::Change::write(*harness, entry.clone())?;
+        if let Some(blocker) = inventory.foreign_entry(*harness, &change.name) {
+            changes.blockers.push(blocker);
+            continue;
+        }
+        if inventory.get(*harness, "sift").is_none() {
+            match config::inspect(*harness, environment)? {
+                config::State::Current(local) | config::State::ManagedDrift(local)
+                    if local.profile == profile =>
+                {
+                    change.replaces_local = true;
+                }
+                config::State::Current(local) | config::State::ManagedDrift(local)
+                    if change.name == "sift" =>
+                {
+                    changes.blockers.push(format!(
+                        "{} has a local `sift` entry for the {}. Run `{} agent update --hosted` \
+                         to move it to hosted MCP first.",
+                        harness.label(),
+                        local.profile.label(),
+                        local.profile.command_prefix()
+                    ));
+                    continue;
+                }
+                config::State::Conflict(detail) if change.name == "sift" => {
+                    changes
+                        .blockers
+                        .push(format!("{} MCP registration: {detail}", harness.label()));
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        changes.hosted.push(change);
+    }
+    Ok(changes)
 }
 
 async fn print_install_update_notice() {
@@ -303,7 +412,7 @@ pub async fn update(profile: Option<String>, args: AgentUpdateArgs) -> Result<Ex
     }
 
     let environment = Environment::discover()?;
-    let inference = infer_registration(&environment)?;
+    let inventory = hosted::Inventory::load(&environment)?;
     let requested_access = if args.allow_destructive || args.allow_write {
         Some(AccessMode::Destructive)
     } else if args.allow_create {
@@ -313,7 +422,6 @@ pub async fn update(profile: Option<String>, args: AgentUpdateArgs) -> Result<Ex
     } else {
         None
     };
-    let explicit_access = requested_access.is_some();
     let requested_profile = if args.default_profile {
         Some(Profile::Default)
     } else {
@@ -326,20 +434,155 @@ pub async fn update(profile: Option<String>, args: AgentUpdateArgs) -> Result<Ex
     } else {
         None
     };
-    let requested_remote = if args.remote {
-        Some(true)
-    } else if args.local {
-        Some(false)
-    } else {
-        None
+
+    let mut changes = Changes::default();
+    let mut failed_profiles = Vec::new();
+    let mut report_failure = |harness: Harness, entry: &HostedEntry, error: anyhow::Error| {
+        println!(
+            "{} {} hosted MCP `{}`: {error:#}",
+            error_status(),
+            harness.label(),
+            entry.server_name()
+        );
+        if !failed_profiles.contains(&entry.profile) {
+            println!(
+                "Fix the {} in sift.toml, or run `{} agent uninstall` to remove its hosted MCP \
+                 entries.",
+                entry.profile.label(),
+                entry.profile.command_prefix()
+            );
+            failed_profiles.push(entry.profile.clone());
+        }
     };
+
+    // Every entry keeps its profile; `--profile` selects which entries to refresh.
+    let touches_hosted = args.hosted || inventory.managed().next().is_some();
+    let requested_write = match requested_access {
+        Some(AccessMode::Create) if touches_hosted => bail!(hosted::NO_HOSTED_CREATE),
+        Some(access) => Some(access == AccessMode::Destructive),
+        None => None,
+    };
+    for (harness, found, current) in inventory.managed() {
+        if requested_profile
+            .as_ref()
+            .is_some_and(|profile| *profile != current.profile)
+        {
+            continue;
+        }
+        if let Some(detail) = hosted::unavailable(&environment, harness) {
+            changes.skipped.push((harness, detail));
+            continue;
+        }
+        let entry = HostedEntry {
+            profile: current.profile.clone(),
+            allow_write: requested_write.unwrap_or(current.allow_write),
+        };
+        match hosted::Change::write(harness, entry.clone()) {
+            Ok(change) if change.is_current(found, &environment) => {
+                changes.current.push(change.label());
+            }
+            Ok(change) => changes.hosted.push(change),
+            Err(error) => report_failure(harness, &entry, error),
+        }
+    }
+
+    let hosted_harnesses = inventory.harnesses();
+    let mut moved = Vec::new();
+    if args.hosted {
+        for harness in &environment.harnesses {
+            if !hosted::supports(*harness) {
+                changes.manual.push(*harness);
+                continue;
+            }
+            if hosted_harnesses.contains(harness) {
+                continue;
+            }
+            let (config::State::Current(local) | config::State::ManagedDrift(local)) =
+                config::inspect(*harness, &environment)?
+            else {
+                continue;
+            };
+            if requested_profile
+                .as_ref()
+                .is_some_and(|profile| *profile != local.profile)
+            {
+                continue;
+            }
+            let profile = local.profile;
+            hosted::check_profile(&profile)?;
+            let allow_write = match (requested_write, local.access) {
+                (Some(allow_write), _) => allow_write,
+                (None, AccessMode::ReadOnly) => false,
+                (None, AccessMode::Destructive) => true,
+                (None, AccessMode::Create) => bail!(
+                    "Detected MCP clients allow creates only, which hosted Sift MCP does not \
+                     support. Add `--read-only` or `--allow-write`."
+                ),
+            };
+            let entry = HostedEntry {
+                profile,
+                allow_write,
+            };
+            match hosted::Change::write(*harness, entry.clone()) {
+                Ok(mut change) => {
+                    if let Some(blocker) = inventory.foreign_entry(*harness, &change.name) {
+                        changes.blockers.push(blocker);
+                        continue;
+                    }
+                    change.replaces_local = true;
+                    changes.hosted.push(change);
+                    moved.push(*harness);
+                }
+                Err(error) => report_failure(*harness, &entry, error),
+            }
+        }
+        if moved.is_empty() && failed_profiles.is_empty() {
+            println!("Claude Code and Codex have no local MCP entries to move to hosted MCP.");
+        }
+    }
+    changes.manual_url = changes
+        .hosted
+        .iter()
+        .find_map(|change| match &change.action {
+            hosted::Action::Write { url, .. } => Some(url.clone()),
+            hosted::Action::Remove => None,
+        });
+
+    // With hosted entries present or `--profile` set, refresh only clients that
+    // still have a matching local entry, so a client set up by hand is not
+    // given the local server.
+    let mut local = Vec::new();
+    let mut registrations = Vec::new();
+    for harness in &inventory.local_harnesses(&environment) {
+        if moved.contains(harness) {
+            continue;
+        }
+        let registration = match config::inspect(*harness, &environment)? {
+            config::State::Current(registration) | config::State::ManagedDrift(registration) => {
+                Some(registration)
+            }
+            _ => None,
+        };
+        let selected = match (&requested_profile, &registration) {
+            (Some(requested), Some(registration)) => registration.profile == *requested,
+            (Some(_), None) => false,
+            (None, _) => true,
+        };
+        if !selected {
+            continue;
+        }
+        if registration.is_some() || hosted_harnesses.is_empty() {
+            local.push(*harness);
+        }
+        registrations.extend(registration);
+    }
+    let inference = RegistrationInference::from_registrations(&registrations);
 
     let unresolved_access = requested_access.is_none() && inference.access.is_mixed();
     let unresolved_profile = requested_profile.is_none() && inference.profile.is_mixed();
     let unresolved_update_check =
         requested_update_check.is_none() && inference.update_check.is_mixed();
-    let unresolved_remote = requested_remote.is_none() && inference.remote.is_mixed();
-    if unresolved_access || unresolved_profile || unresolved_update_check || unresolved_remote {
+    if unresolved_access || unresolved_profile || unresolved_update_check {
         println!("No changes were made because detected MCP clients are not configured uniformly.");
         if unresolved_access {
             println!(
@@ -347,48 +590,44 @@ pub async fn update(profile: Option<String>, args: AgentUpdateArgs) -> Result<Ex
             );
         }
         if unresolved_profile {
-            println!("- Profiles are mixed. Choose `--profile <name>` or `--default-profile`.");
+            println!(
+                "- Profiles are mixed. Run `sift-cli --profile <name> agent update` or \
+                 `sift-cli agent update --default-profile` once for each profile."
+            );
         }
         if unresolved_update_check {
             println!(
                 "- Update checks are mixed. Choose `--enable-update-check` or `--disable-update-check`."
             );
         }
-        if unresolved_remote {
-            println!("- Local and hosted MCP are mixed. Choose `--local` or `--remote`.");
-        }
         return Ok(ExitCode::FAILURE);
     }
 
-    let access = requested_access.unwrap_or_else(|| match inference.access {
-        Inference::Resolved(access) => access,
-        Inference::Mixed => unreachable!("mixed access was handled above"),
-    });
-    let profile = requested_profile.unwrap_or_else(|| match inference.profile {
-        Inference::Resolved(profile) => profile,
-        Inference::Mixed => unreachable!("mixed profiles were handled above"),
-    });
-    let disable_update_check =
-        requested_update_check.unwrap_or_else(|| match inference.update_check {
-            Inference::Resolved(disabled) => disabled,
-            Inference::Mixed => unreachable!("mixed update checks were handled above"),
+    if !local.is_empty() {
+        let access = requested_access.unwrap_or_else(|| match inference.access {
+            Inference::Resolved(access) => access,
+            Inference::Mixed => unreachable!("mixed access was handled above"),
         });
-    let remote = requested_remote.unwrap_or_else(|| match inference.remote {
-        Inference::Resolved(remote) => remote,
-        Inference::Mixed => unreachable!("mixed connections were handled above"),
-    });
-    if remote && access == AccessMode::Create && !explicit_access {
-        bail!(
-            "Detected MCP clients allow creates only, which hosted Sift MCP does not support. \
-             Add `--read-only` or `--allow-write`."
-        );
+        let profile = requested_profile.unwrap_or_else(|| match inference.profile {
+            Inference::Resolved(profile) => profile,
+            Inference::Mixed => unreachable!("mixed profiles were handled above"),
+        });
+        let disable_update_check =
+            requested_update_check.unwrap_or_else(|| match inference.update_check {
+                Inference::Resolved(disabled) => disabled,
+                Inference::Mixed => unreachable!("mixed update checks were handled above"),
+            });
+        let registration =
+            Registration::new(access, profile).with_update_check_disabled(disable_update_check);
+        changes.local = Some((registration, local));
     }
-    let access = access.check_connection(remote)?;
-    let registration = Registration::new(access, profile)
-        .with_update_check_disabled(disable_update_check)
-        .with_remote(remote);
 
-    install_environment(&environment, "Updated", &registration, None)
+    let result = install_environment(&environment, "Updated", &changes, None)?;
+    Ok(if failed_profiles.is_empty() {
+        result
+    } else {
+        ExitCode::FAILURE
+    })
 }
 
 pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
@@ -454,10 +693,17 @@ pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
     // subprocess round-trip, so inspect every client under a spinner before reporting.
     let spinner = Spinner::new();
     spinner.set_message(format!("{} Sift MCP registrations...", "Checking".green()));
+    let inventory = hosted::Inventory::load(&environment)?;
+    let hosted_harnesses = inventory.harnesses();
+    let local_harnesses = inventory.local_harnesses(&environment);
     let mut inspected = Vec::new();
-    for harness in &environment.harnesses {
+    for harness in &local_harnesses {
         inspected.push((*harness, config::inspect(*harness, &environment)?));
     }
+    let hosted_checks = inventory
+        .managed()
+        .map(|(harness, found, entry)| (harness, found, entry, entry.profile_url()))
+        .collect::<Vec<_>>();
     spinner.finish_and_clear();
 
     let mut registrations = Vec::new();
@@ -547,17 +793,9 @@ pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
         );
         unhealthy = true;
     }
-    let mixed_remotes = inference.remote.is_mixed();
-    if mixed_remotes {
-        println!(
-            "{} Detected MCP clients mix local and hosted MCP.",
-            error_status()
-        );
-        unhealthy = true;
-    }
     let expected_profile = expected_profile.map(Profile::Named);
     let unexpected_profile = expected_profile.as_ref().is_some_and(|expected| {
-        profiles.len() != environment.harnesses.len()
+        profiles.len() != local_harnesses.len()
             || profiles.iter().any(|installed| installed != expected)
     });
     if unexpected_profile {
@@ -570,26 +808,69 @@ pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
     }
     let integration_unhealthy = unhealthy;
 
-    // Only the local server reads `app_uri`; `mcp --remote` does not need it.
-    let needs_app_uri = registrations
-        .iter()
-        .any(|registration| !registration.remote);
+    for (harness, found, entry, url) in &hosted_checks {
+        let label = format!("{} hosted MCP `{}`", harness.label(), found.name);
+        match url {
+            Ok(url) if *url == found.url => println!(
+                "{} {label} ({}, {})",
+                ok_status(),
+                entry.access_label(),
+                entry.profile.label()
+            ),
+            Ok(_) => {
+                println!(
+                    "{} {label} points to {}, which does not match the {}'s rest_uri. Run \
+                     `{} agent update` to fix it.",
+                    error_status(),
+                    found.url,
+                    entry.profile.label(),
+                    entry.profile.command_prefix()
+                );
+                unhealthy = true;
+            }
+            Err(error) => {
+                println!("{} {label}: {error:#}", error_status());
+                println!(
+                    "Fix the {} in sift.toml, or run `{} agent uninstall` to remove its hosted \
+                     MCP entries.",
+                    entry.profile.label(),
+                    entry.profile.command_prefix()
+                );
+                unhealthy = true;
+            }
+        }
+    }
+    if hosted_harnesses.contains(&Harness::Codex) && env::var_os("SIFT_CONFIG_FILE").is_some() {
+        println!(
+            "{} SIFT_CONFIG_FILE is set, but Codex does not pass it to header helpers. Codex \
+             hosted MCP entries read the default sift.toml.",
+            warning_status()
+        );
+        warnings = true;
+    }
+    let names = |harness| {
+        let mut names = inventory
+            .managed()
+            .filter(|(h, _, _)| *h == harness)
+            .map(|(_, found, _)| found.name.clone())
+            .collect::<Vec<_>>();
+        names.sort();
+        names
+    };
+    if hosted_harnesses.len() > 1 && names(Harness::Claude) != names(Harness::Codex) {
+        println!(
+            "{} Claude Code and Codex have different hosted MCP entries. Run \
+             `sift-cli --profile <name> agent install --hosted` for each missing profile.",
+            warning_status()
+        );
+        warnings = true;
+    }
+
     if !mixed_profiles
         && !unexpected_profile
         && let Some(profile) = profiles.first()
     {
         match profile_config::inspect_app_uri(profile.config_name()) {
-            Ok(_) if !needs_app_uri => {
-                println!("{} {} found.", ok_status(), profile.label());
-            }
-            Err(error) if !needs_app_uri => {
-                println!(
-                    "{} Could not read {}: {error}",
-                    error_status(),
-                    profile.label()
-                );
-                unhealthy = true;
-            }
             Ok(AppUriState::Configured(app_uri)) => {
                 println!("{} {} app_uri: {app_uri}", ok_status(), profile.label());
             }
@@ -671,12 +952,6 @@ pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
                  `sift-cli agent update --disable-update-check`."
             );
         }
-        if mixed_remotes {
-            println!(
-                "Choose one explicitly with `sift-cli agent update --local` or \
-                 `sift-cli agent update --remote`."
-            );
-        }
         if unexpected_profile && !mixed_profiles {
             println!(
                 "Run `sift-cli agent update --profile {}` to switch every detected integration.",
@@ -690,7 +965,6 @@ pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
             && !mixed_access
             && !mixed_profiles
             && !mixed_update_checks
-            && !mixed_remotes
             && !unexpected_profile
         {
             println!(
@@ -702,7 +976,6 @@ pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
             && !mixed_access
             && !mixed_profiles
             && !mixed_update_checks
-            && !mixed_remotes
             && !unexpected_profile
         {
             println!("Run `sift-cli agent update` to repair the detected integrations.");
@@ -717,11 +990,50 @@ pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
     }
 }
 
-pub fn uninstall() -> Result<ExitCode> {
-    uninstall_environment(&Environment::discover()?)
+pub fn uninstall(profile: Option<String>) -> Result<ExitCode> {
+    let environment = Environment::discover()?;
+    let inventory = hosted::Inventory::load(&environment)?;
+    match profile {
+        Some(profile) => uninstall_hosted(&environment, &inventory, Some(&Profile::Named(profile))),
+        None => uninstall_environment(&environment, &inventory),
+    }
 }
 
-fn uninstall_environment(environment: &Environment) -> Result<ExitCode> {
+/// Removes the hosted entries of `profile`, or every hosted entry.
+fn uninstall_hosted(
+    environment: &Environment,
+    inventory: &hosted::Inventory,
+    profile: Option<&Profile>,
+) -> Result<ExitCode> {
+    let mut removed = false;
+    for (harness, found, entry) in inventory.managed() {
+        if profile.is_some_and(|profile| *profile != entry.profile) {
+            continue;
+        }
+        if let Some(detail) = hosted::unavailable(environment, harness) {
+            println!(
+                "{} Skipped {} hosted MCP `{}`: {detail}",
+                warning_status(),
+                harness.label(),
+                found.name
+            );
+            continue;
+        }
+        let change = hosted::Change::remove(harness, found.name.clone());
+        change.apply(environment, true)?;
+        println!("[removed] {}", change.label());
+        removed = true;
+    }
+    if !removed && let Some(profile) = profile {
+        println!("No hosted MCP entries use the {}.", profile.label());
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn uninstall_environment(
+    environment: &Environment,
+    inventory: &hosted::Inventory,
+) -> Result<ExitCode> {
     if environment.harnesses.is_empty() {
         println!("No supported AI coding clients were detected; nothing to uninstall.");
         return Ok(ExitCode::SUCCESS);
@@ -738,7 +1050,14 @@ fn uninstall_environment(environment: &Environment) -> Result<ExitCode> {
             ));
         }
     }
-    for harness in &environment.harnesses {
+    // A hosted `sift` entry takes the local entry's name.
+    let local_harnesses = environment
+        .harnesses
+        .iter()
+        .filter(|harness| inventory.get(**harness, "sift").is_none())
+        .copied()
+        .collect::<Vec<_>>();
+    for harness in &local_harnesses {
         match config::inspect(*harness, environment)? {
             config::State::Conflict(detail) | config::State::Unavailable(detail) => {
                 blockers.push(format!("{} MCP registration: {detail}", harness.label()));
@@ -770,7 +1089,7 @@ fn uninstall_environment(environment: &Environment) -> Result<ExitCode> {
     }
 
     let mut skipped_registration = false;
-    for harness in &environment.harnesses {
+    for harness in &local_harnesses {
         let state = config::inspect(*harness, environment)?;
         match &state {
             config::State::Missing => {
@@ -800,6 +1119,8 @@ fn uninstall_environment(environment: &Environment) -> Result<ExitCode> {
         }
     }
 
+    uninstall_hosted(environment, inventory, None)?;
+
     if skipped_registration {
         println!("Removed the Sift agent skills; inaccessible MCP registrations were unchanged.");
     } else {
@@ -811,7 +1132,7 @@ fn uninstall_environment(environment: &Environment) -> Result<ExitCode> {
 fn install_environment(
     environment: &Environment,
     verb: &str,
-    registration: &Registration,
+    changes: &Changes,
     extra_skill_path: Option<&Path>,
 ) -> Result<ExitCode> {
     if environment.harnesses.is_empty() && extra_skill_path.is_none() {
@@ -838,7 +1159,7 @@ fn install_environment(
             harnesses: Vec::new(),
         });
     }
-    let mut blockers = Vec::new();
+    let mut blockers = changes.blockers.clone();
     for target in &targets {
         if skill::inspect(&target.path)? == skill::State::Conflict {
             blockers.push(format!(
@@ -849,18 +1170,20 @@ fn install_environment(
         }
     }
     let mut registrable = Vec::new();
-    let mut skipped = Vec::new();
-    for harness in &environment.harnesses {
-        let state = config::inspect(*harness, environment)?;
-        match state {
-            config::State::Conflict(detail) | config::State::Unavailable(detail) => {
-                blockers.push(format!("{} MCP registration: {detail}", harness.label()));
-            }
-            config::State::Unregistrable(detail) => {
-                skipped.push((*harness, detail));
-            }
-            _ => {
-                registrable.push(*harness);
+    let mut skipped = changes.skipped.clone();
+    if let Some((_, harnesses)) = &changes.local {
+        for harness in harnesses {
+            let state = config::inspect(*harness, environment)?;
+            match state {
+                config::State::Conflict(detail) | config::State::Unavailable(detail) => {
+                    blockers.push(format!("{} MCP registration: {detail}", harness.label()));
+                }
+                config::State::Unregistrable(detail) => {
+                    skipped.push((*harness, detail));
+                }
+                _ => {
+                    registrable.push(*harness);
+                }
             }
         }
     }
@@ -874,26 +1197,44 @@ fn install_environment(
         return Ok(ExitCode::FAILURE);
     }
 
-    let config_snapshots = registrable
-        .iter()
-        .map(|harness| config::snapshot(*harness, environment))
-        .collect::<Result<Vec<_>>>()?;
+    // Each snapshot is taken before its change, so a change that fails halfway
+    // is rolled back too.
+    enum Undo {
+        Local(config::Snapshot),
+        Hosted(hosted::Snapshot),
+    }
+    let mut undo = Vec::new();
     let mut replacements = Vec::new();
-    let mut installed_configs = 0;
     let apply_result = (|| -> Result<()> {
         for target in &targets {
             replacements.push(skill::begin_install(&target.path)?);
         }
-        for harness in &registrable {
-            config::install(*harness, environment, registration)?;
-            installed_configs += 1;
+        if let Some((registration, _)) = &changes.local {
+            for harness in &registrable {
+                undo.push(Undo::Local(config::snapshot(*harness, environment)?));
+                config::install(*harness, environment, registration)?;
+            }
+        }
+        for change in &changes.hosted {
+            if change.replaces_local {
+                undo.push(Undo::Local(config::snapshot(change.harness, environment)?));
+                config::uninstall(change.harness, environment)?;
+            }
+            let snapshot = hosted::snapshot(change.harness, environment, &change.name)?;
+            let existed = snapshot.existed();
+            undo.push(Undo::Hosted(snapshot));
+            change.apply(environment, existed)?;
         }
         Ok(())
     })();
     if let Err(error) = apply_result {
         let mut rollback_errors = Vec::new();
-        for snapshot in config_snapshots[..installed_configs].iter().rev() {
-            if let Err(rollback_error) = config::restore(snapshot, environment) {
+        for step in undo.iter().rev() {
+            let result = match step {
+                Undo::Local(snapshot) => config::restore(snapshot, environment),
+                Undo::Hosted(snapshot) => hosted::restore(snapshot, environment),
+            };
+            if let Err(rollback_error) = result {
                 rollback_errors.push(rollback_error.to_string());
             }
         }
@@ -934,34 +1275,51 @@ fn install_environment(
             target.path.display()
         );
     }
-    for harness in &registrable {
-        println!(
-            "{} {verb} {} MCP registration ({})",
-            ok_status(),
-            harness.label(),
-            registration.label()
-        );
+    if let Some((registration, _)) = &changes.local {
+        for harness in &registrable {
+            println!(
+                "{} {verb} {} MCP registration ({})",
+                ok_status(),
+                harness.label(),
+                registration.label()
+            );
+        }
+    }
+    for change in &changes.hosted {
+        if change.replaces_local {
+            println!(
+                "{} Removed {} local MCP registration",
+                ok_status(),
+                change.harness.label()
+            );
+        }
+        println!("{} {verb} {}", ok_status(), change.label());
     }
     for (harness, detail) in &skipped {
         println!(
-            "{} Skipped {} MCP registration: {detail}. The skill is installed; rerun \
-             `{} agent install` once the client is available.",
+            "{} Skipped {} MCP registration: {detail}.",
             warning_status(),
             harness.label(),
-            registration.profile.command_prefix()
         );
     }
+    for label in &changes.current {
+        println!("{} {label} is current", ok_status());
+    }
+    hosted::print_manual_setup(&changes.manual, changes.manual_url.as_deref());
 
-    if registrable.is_empty() {
+    let mut configured = registrable.clone();
+    configured.extend(changes.hosted.iter().map(|change| change.harness));
+    configured.sort();
+    configured.dedup();
+    if configured.is_empty() {
         println!(
             "{verb} the Sift agent skill for: {}; no MCP registrations were made.",
             target_label(&environment.harnesses)
         );
     } else {
         println!(
-            "{verb} the Sift agent bundle for: {} ({}).",
-            harness_labels(&registrable),
-            registration.label()
+            "{verb} the Sift agent bundle for: {}.",
+            harness_labels(&configured)
         );
     }
     Ok(ExitCode::SUCCESS)
@@ -992,7 +1350,6 @@ struct RegistrationInference {
     access: Inference<AccessMode>,
     profile: Inference<Profile>,
     update_check: Inference<bool>,
-    remote: Inference<bool>,
 }
 
 impl RegistrationInference {
@@ -1007,22 +1364,8 @@ impl RegistrationInference {
                 Profile::Default,
             ),
             update_check: infer(&field(registrations, |r| r.disable_update_check), false),
-            remote: infer(&field(registrations, |r| r.remote), false),
         }
     }
-}
-
-fn infer_registration(environment: &Environment) -> Result<RegistrationInference> {
-    let mut registrations = Vec::new();
-    for harness in &environment.harnesses {
-        match config::inspect(*harness, environment)? {
-            config::State::Current(registration) | config::State::ManagedDrift(registration) => {
-                registrations.push(registration);
-            }
-            _ => {}
-        }
-    }
-    Ok(RegistrationInference::from_registrations(&registrations))
 }
 
 async fn check_release() -> bool {
