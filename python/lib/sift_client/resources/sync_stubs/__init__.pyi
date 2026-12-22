@@ -1394,7 +1394,7 @@ class ChannelsAPI:
     def get_data(
         self,
         *,
-        channels: list[Channel],
+        channels: Sequence[Channel | CalculatedChannel | CalculatedChannelCreate | dict],
         run: Run | str | None = None,
         start_time: pd.Timestamp | datetime | None = None,
         end_time: pd.Timestamp | datetime | None = None,
@@ -1403,10 +1403,18 @@ class ChannelsAPI:
         ignore_cache: bool = False,
         show_progress: bool | None = None,
     ) -> dict[str, pd.DataFrame]:
-        """Get data for one or more channels.
+        """Read ingested channels, calculated channels, or both.
+
+        Calculations run on the server without saving drafts or caching their results.
+        Each calculation must resolve to a single series with a unique name.
+        If several assets or runs match, narrow the selection before reading.
 
         Args:
-            channels: The channels to get data for.
+            channels: Any mix of ingested Channel objects, saved CalculatedChannel
+                objects, and unsaved CalculatedChannelCreate objects or dictionaries.
+                Reference inputs in draft expressions by channel name. Drafts default
+                to the assets in the run. Without a run, specify the draft's
+                asset_ids or tag_ids.
             run: The Run or run_id to get data for.
             start_time: The start time to get data for, inclusive. Pass a
                 ``pd.Timestamp`` to bound the query at nanosecond
@@ -1414,7 +1422,7 @@ class ChannelsAPI:
             end_time: The end time to get data for, exclusive. Same
                 resolution rule as ``start_time``.
             limit: The maximum number of data points to return. Will be in increments of page_size or default page size defined by the call if no page_size is provided.
-            page_size: Number of data points to fetch per request. Defaults to 10,000.
+            page_size: Number of data points to fetch per request. Defaults to 100,000.
                 The server caps this at 1,000,000; values above that are coerced down.
                 Increase toward 1,000,000 to reduce round-trips on large datasets.
             ignore_cache: Whether to ignore cached data and fetch fresh data from the server.
@@ -1424,13 +1432,25 @@ class ChannelsAPI:
 
         Returns:
             A dictionary mapping channel names to pandas DataFrames containing the channel data.
+
+        Examples:
+            ```python
+            draft = CalculatedChannelCreate(
+                name="voltage_mv",
+                expression="$1 * 1000",
+                expression_channel_references=[
+                    ChannelReference(channel_reference="$1", channel_identifier=voltage.name)
+                ],
+            )
+            data = client.channels.get_data(run=run, channels=[voltage, draft])
+            ```
         """
         ...
 
     def get_data_as_arrow(
         self,
         *,
-        channels: list[Channel],
+        channels: Sequence[Channel | CalculatedChannel | CalculatedChannelCreate | dict],
         run: Run | str | None = None,
         start_time: pd.Timestamp | datetime | None = None,
         end_time: pd.Timestamp | datetime | None = None,
@@ -1439,7 +1459,7 @@ class ChannelsAPI:
         ignore_cache: bool = False,
         show_progress: bool | None = None,
     ) -> dict[str, pa.Table]:
-        """Get data for one or more channels as pyarrow tables."""
+        """Read ingested and calculated channels as PyArrow tables. See `get_data` for options."""
         ...
 
     def list_(

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Sequence
 
 from sift_client._internal.low_level_wrappers.channels import ChannelsLowLevelClient
 from sift_client._internal.low_level_wrappers.units import UnitsLowLevelClient
 from sift_client.resources._base import ResourceBase
 from sift_client.sift_types.asset import Asset
+from sift_client.sift_types.calculated_channel import CalculatedChannel, CalculatedChannelCreate
 from sift_client.sift_types.channel import Channel, ChannelUpdate
 from sift_client.sift_types.run import Run
 from sift_client.util import cel_utils as cel
@@ -260,7 +261,7 @@ class ChannelsAPIAsync(ResourceBase):
     async def get_data(
         self,
         *,
-        channels: list[Channel],
+        channels: Sequence[Channel | CalculatedChannel | CalculatedChannelCreate | dict],
         run: Run | str | None = None,
         start_time: pd.Timestamp | datetime | None = None,
         end_time: pd.Timestamp | datetime | None = None,
@@ -269,10 +270,18 @@ class ChannelsAPIAsync(ResourceBase):
         ignore_cache: bool = False,
         show_progress: bool | None = None,
     ) -> dict[str, pd.DataFrame]:
-        """Get data for one or more channels.
+        """Read ingested channels, calculated channels, or both.
+
+        Calculations run on the server without saving drafts or caching their results.
+        Each calculation must resolve to a single series with a unique name.
+        If several assets or runs match, narrow the selection before reading.
 
         Args:
-            channels: The channels to get data for.
+            channels: Any mix of ingested Channel objects, saved CalculatedChannel
+                objects, and unsaved CalculatedChannelCreate objects or dictionaries.
+                Reference inputs in draft expressions by channel name. Drafts default
+                to the assets in the run. Without a run, specify the draft's
+                asset_ids or tag_ids.
             run: The Run or run_id to get data for.
             start_time: The start time to get data for, inclusive. Pass a
                 ``pd.Timestamp`` to bound the query at nanosecond
@@ -280,7 +289,7 @@ class ChannelsAPIAsync(ResourceBase):
             end_time: The end time to get data for, exclusive. Same
                 resolution rule as ``start_time``.
             limit: The maximum number of data points to return. Will be in increments of page_size or default page size defined by the call if no page_size is provided.
-            page_size: Number of data points to fetch per request. Defaults to 10,000.
+            page_size: Number of data points to fetch per request. Defaults to 100,000.
                 The server caps this at 1,000,000; values above that are coerced down.
                 Increase toward 1,000,000 to reduce round-trips on large datasets.
             ignore_cache: Whether to ignore cached data and fetch fresh data from the server.
@@ -290,15 +299,52 @@ class ChannelsAPIAsync(ResourceBase):
 
         Returns:
             A dictionary mapping channel names to pandas DataFrames containing the channel data.
+
+        Examples:
+            ```python
+            draft = CalculatedChannelCreate(
+                name="voltage_mv",
+                expression="$1 * 1000",
+                expression_channel_references=[
+                    ChannelReference(channel_reference="$1", channel_identifier=voltage.name)
+                ],
+            )
+            data = client.channels.get_data(run=run, channels=[voltage, draft])
+            ```
         """
+        ingested: list[Channel] = []
+        calculations: list[CalculatedChannel | CalculatedChannelCreate] = []
+        for channel in channels:
+            if isinstance(channel, Channel):
+                ingested.append(channel)
+            elif isinstance(channel, (CalculatedChannel, CalculatedChannelCreate)):
+                calculations.append(channel)
+            elif isinstance(channel, dict):
+                calculations.append(CalculatedChannelCreate.model_validate(channel))
+            else:
+                raise TypeError(
+                    "Expected a Channel, CalculatedChannel, CalculatedChannelCreate, "
+                    f"or draft dictionary, got {type(channel).__name__}."
+                )
+
+        if calculations:
+            names = {ch.name for ch in ingested}
+            for ch in ingested:
+                names.update(f"{ch.name}.{el.name}" for el in ch.bit_field_elements)
+            for cc in calculations:
+                if not cc.name.strip() or cc.name in names:
+                    raise ValueError(f"Expected a unique, nonempty channel name, got {cc.name!r}.")
+                names.add(cc.name)
         self._ensure_data_low_level_client()
 
         if show_progress is None:
             show_progress = self._show_progress()
 
-        run_id = run._id_or_error if isinstance(run, Run) else run
+        # An empty run ID combines runs for calculated queries only. Omit it for both.
+        run_id = run._id_or_error if isinstance(run, Run) else run or None
         return await self._data_low_level_client.get_channel_data(  # type: ignore
-            channels=channels,
+            channels=ingested,
+            calculated_channels=calculations,
             run_id=run_id,
             start_time=start_time,
             end_time=end_time,
@@ -311,7 +357,7 @@ class ChannelsAPIAsync(ResourceBase):
     async def get_data_as_arrow(
         self,
         *,
-        channels: list[Channel],
+        channels: Sequence[Channel | CalculatedChannel | CalculatedChannelCreate | dict],
         run: Run | str | None = None,
         start_time: pd.Timestamp | datetime | None = None,
         end_time: pd.Timestamp | datetime | None = None,
@@ -320,13 +366,12 @@ class ChannelsAPIAsync(ResourceBase):
         ignore_cache: bool = False,
         show_progress: bool | None = None,
     ) -> dict[str, pa.Table]:
-        """Get data for one or more channels as pyarrow tables."""
+        """Read ingested and calculated channels as PyArrow tables. See `get_data` for options."""
         from pyarrow import Table as ArrowTable
 
-        run_id = run.id_ if isinstance(run, Run) else run
         data = await self.get_data(
             channels=channels,
-            run=run_id,
+            run=run,
             start_time=start_time,
             end_time=end_time,
             limit=limit,
