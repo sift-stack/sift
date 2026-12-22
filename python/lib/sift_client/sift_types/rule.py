@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import pandas as pd  # noqa: TC002
-from pydantic import BaseModel, ConfigDict, PrivateAttr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sift.annotations.v1.annotations_pb2 import AnnotationType as AnnotationTypeProto
 from sift.rule_evaluation.v1.rule_evaluation_pb2 import EvaluateRulesPreviewResponse  # noqa: TC002
 from sift.rules.v1.rules_pb2 import (
@@ -517,17 +517,16 @@ class RulePreviewAnnotation(BaseModel):
     rule_name: str
     start_time: pd.Timestamp | datetime
     end_time: pd.Timestamp | datetime
-    _proto: DryRunAnnotationProto | None = PrivateAttr(default=None)
+    proto: Any | None = Field(default=None, exclude=True)
 
     @classmethod
     def _from_proto(cls, proto: DryRunAnnotationProto) -> RulePreviewAnnotation:
-        annotation = cls(
+        return cls(
+            proto=proto,
             rule_name=proto.name,
             start_time=to_timestamp_nanos(proto.start_time),
             end_time=to_timestamp_nanos(proto.end_time),
         )
-        annotation._proto = proto
-        return annotation
 
 
 class RulePreviewResult(BaseModel):

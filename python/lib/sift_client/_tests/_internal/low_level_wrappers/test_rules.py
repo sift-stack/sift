@@ -207,8 +207,8 @@ class TestEvaluateRulesPreview:
         first, second = result.annotations
         assert isinstance(first, RulePreviewAnnotation)
         assert first.rule_name == "Overheat"
-        assert first._proto is response.dry_run_annotations[0]
-        assert "_proto" not in first.model_dump()
+        assert first.proto is response.dry_run_annotations[0]
+        assert "proto" not in first.model_dump()
         assert isinstance(first.start_time, pd.Timestamp)
         assert isinstance(first.end_time, pd.Timestamp)
         assert first.start_time == pd.Timestamp("1970-01-01T00:00:01.000000123Z")
