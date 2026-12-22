@@ -34,10 +34,11 @@ skill:
 - Never repair or update only one detected client. If doctor reports mixed
   access modes, ask the user to choose `sift-cli agent update --read-only`,
   `--allow-create`, or `--allow-destructive`. If it reports mixed profiles,
-  run `sift-cli --profile <name> agent update` or
-  `sift-cli agent update --default-profile` once for each profile. To move the
-  local server to another profile, run `sift-cli agent uninstall`, then
-  `sift-cli agent install --profile <name>`. For mixed update-check settings,
+  ask the user which profile the local server should use, then run
+  `sift-cli agent uninstall` and `sift-cli --profile <name> agent install`.
+  To refresh one profile's entries without changing them, run
+  `sift-cli --profile <name> agent update` or
+  `sift-cli agent update --default-profile`. For mixed update-check settings,
   use `--enable-update-check` or `--disable-update-check`.
 
 ## Hosted MCP

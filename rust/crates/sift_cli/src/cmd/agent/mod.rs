@@ -62,8 +62,15 @@ pub(super) enum Profile {
 }
 
 impl Profile {
+    /// The profile `--profile` selects. `default` is the default profile unless
+    /// sift.toml has a `[default]` table, as when other commands load it.
     fn from_option(profile: Option<String>) -> Self {
-        match profile {
+        let config = crate::cmd::config::get_config_file_path()
+            .and_then(|path| crate::cmd::config::load_config(&path))
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        match crate::cmd::config::resolve_profile(&config, profile) {
             Some(profile) => Self::Named(profile),
             None => Self::Default,
         }
@@ -439,7 +446,7 @@ pub async fn update(profile: Option<String>, args: AgentUpdateArgs) -> Result<Ex
     let requested_profile = if args.default_profile {
         Some(Profile::Default)
     } else {
-        profile.map(Profile::Named)
+        profile.map(|profile| Profile::from_option(Some(profile)))
     };
     let requested_update_check = if args.disable_update_check {
         Some(true)
@@ -470,7 +477,12 @@ pub async fn update(profile: Option<String>, args: AgentUpdateArgs) -> Result<Ex
     };
 
     // Every entry keeps its profile; `--profile` selects which entries to refresh.
-    let touches_hosted = args.hosted || inventory.managed().next().is_some();
+    let touches_hosted = args.hosted
+        || inventory.managed().any(|(_, _, entry)| {
+            requested_profile
+                .as_ref()
+                .is_none_or(|profile| *profile == entry.profile)
+        });
     let requested_write = match requested_access {
         Some(AccessMode::Create) if touches_hosted => bail!(hosted::NO_HOSTED_CREATE),
         Some(access) => Some(access == AccessMode::Destructive),
@@ -572,8 +584,8 @@ pub async fn update(profile: Option<String>, args: AgentUpdateArgs) -> Result<Ex
             hosted::Action::Remove => None,
         });
 
-    // With hosted entries present or `--profile` set, refresh only clients that
-    // still have a matching local entry, so a client set up by hand is not
+    // With `--profile`, `--hosted` or any hosted entry, refresh only clients
+    // that still have a matching local entry, so a client set up by hand is not
     // given the local server.
     let mut local = Vec::new();
     let mut registrations = Vec::new();
@@ -584,6 +596,12 @@ pub async fn update(profile: Option<String>, args: AgentUpdateArgs) -> Result<Ex
         let registration = match config::inspect(*harness, &environment)? {
             config::State::Current(registration) | config::State::ManagedDrift(registration) => {
                 Some(registration)
+            }
+            config::State::Unavailable(detail) => {
+                changes
+                    .blockers
+                    .push(format!("{} MCP registration: {detail}", harness.label()));
+                continue;
             }
             _ => None,
         };
@@ -616,7 +634,9 @@ pub async fn update(profile: Option<String>, args: AgentUpdateArgs) -> Result<Ex
         if unresolved_profile {
             println!(
                 "- Profiles are mixed. Run `sift-cli --profile <name> agent update` or \
-                 `sift-cli agent update --default-profile` once for each profile."
+                 `sift-cli agent update --default-profile` once for each profile, or run \
+                 `sift-cli agent uninstall`, then `sift-cli --profile <name> agent install`, \
+                 to use one profile everywhere."
             );
         }
         if unresolved_update_check {
@@ -826,7 +846,7 @@ pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
         );
         unhealthy = true;
     }
-    let expected_profile = expected_profile.map(Profile::Named);
+    let expected_profile = expected_profile.map(|profile| Profile::from_option(Some(profile)));
     let unexpected_profile = expected_profile.as_ref().is_some_and(|expected| {
         environment.harnesses.iter().any(|harness| {
             !local_profiles
@@ -981,8 +1001,8 @@ pub async fn doctor(expected_profile: Option<String>) -> Result<ExitCode> {
         }
         if mixed_profiles {
             println!(
-                "Run `sift-cli --profile <name> agent update` or `sift-cli agent update \
-                 --default-profile` once for each profile."
+                "To use one profile everywhere, run `sift-cli agent uninstall`, then \
+                 `sift-cli --profile <name> agent install`."
             );
         }
         if mixed_update_checks {
@@ -1035,7 +1055,11 @@ pub fn uninstall(profile: Option<String>) -> Result<ExitCode> {
     inventory.print_warnings();
     match profile {
         Some(profile) => {
-            let failed = uninstall_profile(&environment, &inventory, &Profile::Named(profile));
+            let failed = uninstall_profile(
+                &environment,
+                &inventory,
+                &Profile::from_option(Some(profile)),
+            );
             Ok(if failed {
                 ExitCode::FAILURE
             } else {
@@ -1062,6 +1086,7 @@ fn uninstall_profile(
             {
                 config::uninstall(harness, environment)
             }
+            config::State::Unavailable(detail) => Err(anyhow!(detail)),
             _ => Ok(false),
         });
         match result {

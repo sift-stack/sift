@@ -48,10 +48,12 @@ profile's `Authorization` header as JSON, so the API key never enters client
 config. It refuses when the profile's `rest_uri` no longer matches the entry's
 URL, so a changed profile never sends its key to the old server. Keep anything
 else off that command's stdout. The helper command must run in both `sh` and
-`cmd`, so the binary path uses forward slashes and double quotes. A client with a hosted entry is left
-out of local-server handling, so update does not add the local `sift` entry
-back. `update --hosted` replaces local entries in Claude Code and Codex. The
-other clients cannot run a header helper and keep the local server.
+`cmd`, so the binary path uses forward slashes and double quotes. A client
+whose `sift` entry is hosted is left out of local-server handling, so update
+does not add the local `sift` entry back. `update --hosted` replaces local
+entries in Claude Code and Codex. The other clients cannot run a header helper
+and keep the local server. `--profile <name> agent uninstall` removes only that
+profile's local and hosted entries and keeps the skills.
 
 The `agent` command and `mcp` sidecar ship in every build. The prior `mcp`
 Cargo feature was removed in 0.4.0.

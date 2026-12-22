@@ -545,8 +545,8 @@ pub(super) fn load_config_text(path: &Path) -> Result<Option<String>> {
 
 /// The parsed config file, or None when it does not exist.
 ///
-/// A parse error names the line and column but never quotes the file, which
-/// holds API keys.
+/// A parse error names the line but never quotes the file, which holds API
+/// keys.
 pub(super) fn load_config(path: &Path) -> Result<Option<Table>> {
     load_config_text(path)?
         .map(|text| {

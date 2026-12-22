@@ -885,6 +885,27 @@ fn profile_uninstall_removes_only_that_profiles_local_entry() {
 }
 
 #[test]
+fn profile_uninstall_fails_on_an_unreadable_config() {
+    let directory = TempDir::new("sift-cli-agent-profile-uninstall-unreadable").unwrap();
+    let environment = Environment::for_test(
+        directory.path().to_path_buf(),
+        directory.path().join("bin/sift-cli"),
+        vec![Harness::Cursor],
+    );
+    let path = directory.path().join(".cursor/mcp.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "{not json").unwrap();
+    let inventory = hosted::Inventory::load(&environment);
+
+    assert!(super::uninstall_profile(
+        &environment,
+        &inventory,
+        &Profile::Named("vast".to_string())
+    ));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "{not json");
+}
+
+#[test]
 fn install_preflight_keeps_every_target_unchanged_on_conflict() {
     let directory = TempDir::new("sift-cli-agent-install-preflight").unwrap();
     let environment = Environment::for_test(
