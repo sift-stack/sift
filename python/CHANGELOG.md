@@ -5,6 +5,20 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 
 <!-- towncrier release notes start -->
 
+## [v0.29.0] - December 22, 2026
+
+### Features
+
+- Added Chapter 10 imports. `client.data_import.import_from_path` uploads a `.ch10` or `.c10` file as is and the server decodes it. Pass a `Ch10ImportConfig` to set `scale_values` or `parse_error_policy`. ([#908](https://github.com/sift-stack/sift/pull/908))
+
+- Added `compression="gzip"` to `client.data_import.import_from_path` and `Run.import_data` to compress a single file before upload. Compression is off by default and skipped for ZIP files and multi-file imports. ([#914](https://github.com/sift-stack/sift/pull/914))
+
+### Fixes
+
+- Fixed streaming ingestion so flow timestamps keep their full precision. Timestamps before 1970 no longer raise `OverflowError`. ([#902](https://github.com/sift-stack/sift/pull/902))
+
+- Fixed rule evaluation with a time range. A run with `start_time` and `end_time` no longer raises `TypeError`, and asset IDs with a time range now send that range. ([#907](https://github.com/sift-stack/sift/pull/907))
+
 ## [v0.28.0] - December 1, 2026
 
 ### Breaking
