@@ -7,6 +7,26 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 
 ### What's New
 
+- **Breaking:** `sift-cli agent update --profile <name>` and
+  `--default-profile` now refresh only the entries that use that profile. They
+  no longer move every client to that profile. To move the local server to
+  another profile, run `sift-cli agent uninstall`, then
+  `sift-cli agent install --profile <name>`.
+- `sift-cli agent install --hosted` connects Claude Code and Codex to hosted
+  Sift MCP with a `sift.toml` profile. Each profile gets its own entry
+  (`sift`, or `sift-<profile>`), so several environments can sit side by side.
+  The client gets the API key from the profile when it connects, so the key is
+  not stored in the client's config or environment, and a key changed with
+  `sift-cli config update` applies at the next connection. Entries are
+  read-only unless you add `--allow-write`. Cursor, Gemini CLI, Antigravity
+  CLI, and OpenCode cannot get a key this way, so install prints the URL to
+  set up by hand. Hosted MCP must be enabled for your organization.
+- `sift-cli agent update --hosted` moves Claude Code and Codex from the local
+  MCP server to hosted MCP, keeping the profile and access mode.
+- **Breaking:** `sift-cli --profile <name> agent uninstall` now removes only
+  the local and hosted MCP entries that use that profile, and keeps the skills.
+  Run `sift-cli agent uninstall` without `--profile` to remove everything.
+
 ## [v0.9.3] - December 14, 2026
 
 ### What's New

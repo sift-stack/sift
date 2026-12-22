@@ -533,7 +533,7 @@ fn config_file_path(from_env: Option<OsString>) -> Result<PathBuf> {
 
 /// The config file's text, or None when it does not exist. Any other failure,
 /// such as a directory at the path, is an error that names the path.
-fn load_config_text(path: &Path) -> Result<Option<String>> {
+pub(super) fn load_config_text(path: &Path) -> Result<Option<String>> {
     match read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
@@ -544,11 +544,23 @@ fn load_config_text(path: &Path) -> Result<Option<String>> {
 }
 
 /// The parsed config file, or None when it does not exist.
+///
+/// A parse error names the line but never quotes the file, which holds API
+/// keys.
 pub(super) fn load_config(path: &Path) -> Result<Option<Table>> {
     load_config_text(path)?
         .map(|text| {
-            text.parse::<Table>()
-                .with_context(|| format!("config file '{}' is invalid TOML", path.display()))
+            text.parse::<Table>().map_err(|error| {
+                let line = error
+                    .span()
+                    .map(|span| text[..span.start].matches('\n').count() + 1);
+                let location = line.map_or_else(String::new, |line| format!(" at line {line}"));
+                anyhow!(
+                    "config file '{}' is invalid TOML{location}: {}",
+                    path.display(),
+                    error.message()
+                )
+            })
         })
         .transpose()
 }

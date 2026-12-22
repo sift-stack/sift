@@ -6,8 +6,8 @@ use serde_json::Value;
 use tempdir::TempDir;
 
 use super::{
-    AccessInference, AccessMode, Environment, Harness, Profile, ProfileInference, Registration,
-    UpdateCheckInference, config, skill,
+    AccessMode, Changes, Environment, Harness, Inference, Profile, Registration, config, hosted,
+    skill,
 };
 
 fn environment(harnesses: Vec<Harness>) -> (TempDir, Environment) {
@@ -21,6 +21,13 @@ fn environment(harnesses: Vec<Harness>) -> (TempDir, Environment) {
 
 fn default_registration(access: AccessMode) -> Registration {
     Registration::new(access, Profile::Default)
+}
+
+fn local_changes(environment: &Environment, access: AccessMode) -> Changes {
+    Changes {
+        local: Some((default_registration(access), environment.harnesses.clone())),
+        ..Changes::default()
+    }
 }
 
 fn named_registration(access: AccessMode, profile: &str) -> Registration {
@@ -85,7 +92,7 @@ fn google_client_lifecycle_manages_configs_and_skills() {
     let install = super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         None,
     )
     .unwrap();
@@ -122,7 +129,8 @@ fn google_client_lifecycle_manages_configs_and_skills() {
         "other-server"
     );
 
-    let uninstall = super::uninstall_environment(&environment).unwrap();
+    let uninstall =
+        super::uninstall_environment(&environment, &hosted::Inventory::load(&environment)).unwrap();
 
     assert_eq!(
         format!("{uninstall:?}"),
@@ -162,7 +170,7 @@ fn antigravity_empty_mcp_config_file_is_missing_and_installs_cleanly() {
     let install = super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         None,
     )
     .unwrap();
@@ -224,7 +232,7 @@ fn install_without_client_binaries_installs_the_skill_and_skips_registration() {
     let exit = super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         None,
     )
     .unwrap();
@@ -252,7 +260,7 @@ fn install_with_path_and_no_clients_installs_only_there() {
     let exit = super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         Some(&skill_dir),
     )
     .unwrap();
@@ -283,7 +291,7 @@ fn install_with_path_accepts_an_existing_empty_directory() {
     let exit = super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         Some(&skill_dir),
     )
     .unwrap();
@@ -308,7 +316,7 @@ fn install_with_path_adds_to_detected_clients() {
     super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         Some(&skill_dir),
     )
     .unwrap();
@@ -624,7 +632,7 @@ fn malformed_config_container_is_caught_during_preflight() {
     super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         None,
     )
     .unwrap();
@@ -651,7 +659,7 @@ fn invalid_json_is_not_skipped_during_install_preflight() {
     let exit = super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         None,
     )
     .unwrap();
@@ -729,54 +737,36 @@ fn destructive_install_updates_every_json_backed_client() {
 }
 
 #[test]
-fn update_access_inference_preserves_one_mode_and_rejects_mixed_modes() {
+fn update_inference_preserves_one_value_and_rejects_mixed_values() {
     assert_eq!(
-        super::infer_access_modes(&[]),
-        AccessInference::Resolved(AccessMode::ReadOnly)
+        super::infer(&[], AccessMode::ReadOnly),
+        Inference::Resolved(AccessMode::ReadOnly)
     );
     assert_eq!(
-        super::infer_access_modes(&[AccessMode::Destructive, AccessMode::Destructive]),
-        AccessInference::Resolved(AccessMode::Destructive)
+        super::infer(
+            &[AccessMode::Destructive, AccessMode::Destructive],
+            AccessMode::ReadOnly
+        ),
+        Inference::Resolved(AccessMode::Destructive)
     );
     assert_eq!(
-        super::infer_access_modes(&[AccessMode::ReadOnly, AccessMode::Destructive]),
-        AccessInference::Mixed
-    );
-}
-
-#[test]
-fn update_profile_inference_preserves_one_profile_and_rejects_mixed_profiles() {
-    assert_eq!(
-        super::infer_profiles(&[]),
-        ProfileInference::Resolved(Profile::Default)
+        super::infer(
+            &[AccessMode::ReadOnly, AccessMode::Destructive],
+            AccessMode::ReadOnly
+        ),
+        Inference::Mixed
     );
     assert_eq!(
-        super::infer_profiles(&[
-            Profile::Named("localdev".to_string()),
-            Profile::Named("localdev".to_string()),
-        ]),
-        ProfileInference::Resolved(Profile::Named("localdev".to_string()))
+        super::infer(
+            &[
+                Profile::Named("localdev".to_string()),
+                Profile::Named("localdev".to_string())
+            ],
+            Profile::Default,
+        ),
+        Inference::Resolved(Profile::Named("localdev".to_string()))
     );
-    assert_eq!(
-        super::infer_profiles(&[Profile::Default, Profile::Named("localdev".to_string()),]),
-        ProfileInference::Mixed
-    );
-}
-
-#[test]
-fn update_check_inference_preserves_one_mode_and_rejects_mixed_modes() {
-    assert_eq!(
-        super::infer_update_checks(&[]),
-        UpdateCheckInference::Resolved(false)
-    );
-    assert_eq!(
-        super::infer_update_checks(&[true, true]),
-        UpdateCheckInference::Resolved(true)
-    );
-    assert_eq!(
-        super::infer_update_checks(&[false, true]),
-        UpdateCheckInference::Mixed
-    );
+    assert_eq!(super::infer(&[false, true], false), Inference::Mixed);
 }
 
 #[test]
@@ -861,6 +851,61 @@ fn uninstall_removes_only_sift_json_entry() {
 }
 
 #[test]
+fn profile_uninstall_removes_only_that_profiles_local_entry() {
+    let directory = TempDir::new("sift-cli-agent-profile-uninstall").unwrap();
+    let environment = Environment::for_test(
+        directory.path().to_path_buf(),
+        directory.path().join("bin/sift-cli"),
+        vec![Harness::Cursor],
+    );
+    let path = directory.path().join(".cursor/mcp.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(
+        &path,
+        r#"{"mcpServers":{"sift":{"command":"sift-cli","args":["mcp","--profile","vast"]}}}"#,
+    )
+    .unwrap();
+    let inventory = hosted::Inventory::load(&environment);
+
+    assert!(!super::uninstall_profile(
+        &environment,
+        &inventory,
+        &Profile::Named("dev".to_string())
+    ));
+    let value: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert!(value["mcpServers"].get("sift").is_some());
+
+    assert!(!super::uninstall_profile(
+        &environment,
+        &inventory,
+        &Profile::Named("vast".to_string())
+    ));
+    let value: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert!(value["mcpServers"].get("sift").is_none());
+}
+
+#[test]
+fn profile_uninstall_fails_on_an_unreadable_config() {
+    let directory = TempDir::new("sift-cli-agent-profile-uninstall-unreadable").unwrap();
+    let environment = Environment::for_test(
+        directory.path().to_path_buf(),
+        directory.path().join("bin/sift-cli"),
+        vec![Harness::Cursor],
+    );
+    let path = directory.path().join(".cursor/mcp.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "{not json").unwrap();
+    let inventory = hosted::Inventory::load(&environment);
+
+    assert!(super::uninstall_profile(
+        &environment,
+        &inventory,
+        &Profile::Named("vast".to_string())
+    ));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "{not json");
+}
+
+#[test]
 fn install_preflight_keeps_every_target_unchanged_on_conflict() {
     let directory = TempDir::new("sift-cli-agent-install-preflight").unwrap();
     let environment = Environment::for_test(
@@ -879,7 +924,7 @@ fn install_preflight_keeps_every_target_unchanged_on_conflict() {
     super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         None,
     )
     .unwrap();
@@ -910,7 +955,7 @@ fn failed_later_client_install_rolls_back_earlier_clients_and_skills() {
     let result = super::install_environment(
         &environment,
         "Installed",
-        &default_registration(AccessMode::ReadOnly),
+        &local_changes(&environment, AccessMode::ReadOnly),
         None,
     );
 
@@ -943,7 +988,7 @@ fn uninstall_preflight_keeps_every_target_unchanged_on_conflict() {
     )
     .unwrap();
 
-    super::uninstall_environment(&environment).unwrap();
+    super::uninstall_environment(&environment, &hosted::Inventory::load(&environment)).unwrap();
 
     assert!(skill_path.exists());
 }
@@ -959,7 +1004,8 @@ fn uninstall_without_client_binary_removes_the_skill() {
     let skill_path = directory.path().join(".claude/skills/sift");
     skill::install(&skill_path).unwrap();
 
-    let exit = super::uninstall_environment(&environment).unwrap();
+    let exit =
+        super::uninstall_environment(&environment, &hosted::Inventory::load(&environment)).unwrap();
 
     assert_eq!(
         format!("{exit:?}"),
