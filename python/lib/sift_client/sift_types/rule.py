@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from pydantic import field_validator
+import pandas as pd  # noqa: TC002
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sift.annotations.v1.annotations_pb2 import AnnotationType as AnnotationTypeProto
+from sift.rule_evaluation.v1.rule_evaluation_pb2 import EvaluateRulesPreviewResponse  # noqa: TC002
 from sift.rules.v1.rules_pb2 import (
     ActionKind,
     AnnotationActionConfiguration,
@@ -14,6 +16,7 @@ from sift.rules.v1.rules_pb2 import (
     UpdateActionRequest,
     WebhookActionConfiguration,
 )
+from sift.rules.v1.rules_pb2 import DryRunAnnotation as DryRunAnnotationProto
 
 from sift_client.sift_types._base import SiftEnum
 
@@ -34,6 +37,7 @@ from sift.rules.v1.rules_pb2 import (
     RuleVersion as RuleVersionProto,
 )
 
+from sift_client._internal.time import to_timestamp_nanos
 from sift_client.sift_types._base import BaseType, ModelCreate, ModelCreateUpdateBase, ModelUpdate
 from sift_client.sift_types.asset import Asset
 from sift_client.sift_types.channel import ChannelReference
@@ -44,6 +48,7 @@ if TYPE_CHECKING:
     from google.protobuf.descriptor import EnumDescriptor
 
     from sift_client.client import SiftClient
+    from sift_client.sift_types.run import Run
 
 
 class Rule(BaseType[RuleProto, "Rule"]):
@@ -97,6 +102,33 @@ class Rule(BaseType[RuleProto, "Rule"]):
     def tags(self) -> list[Tag]:
         """Get the tags that this rule applies to."""
         return self.client.tags.list_(tag_ids=self.asset_tag_ids)
+
+    def preview(
+        self,
+        run: Run | str,
+        *,
+        start_time: datetime | str | int | float | None = None,
+        end_time: datetime | str | int | float | None = None,
+        organization_id: str | None = None,
+    ) -> RulePreviewResult:
+        """Preview this rule's loaded version without creating a report or annotations.
+
+        Args:
+            run: Run or run ID to evaluate.
+            start_time: Start of the preview window. Defaults to the run start.
+            end_time: End of the preview window. Defaults to the run end.
+            organization_id: Organization ID for users in multiple organizations.
+
+        Returns:
+            The predicted annotation count and available annotation details.
+        """
+        return self.client.rules.preview(
+            run=run,
+            rules=self,
+            start_time=start_time,
+            end_time=end_time,
+            organization_id=organization_id,
+        )
 
     def update(self, update: RuleUpdate | dict, version_notes: str | None = None) -> Rule:
         """Update the Rule.
@@ -469,4 +501,50 @@ class RuleVersion(BaseType[RuleVersionProto, "RuleVersion"]):
             ),
             is_archived=proto.is_archived,
             _client=sift_client,
+        )
+
+
+class RulePreviewAnnotation(BaseModel):
+    """An interval when a rule would generate an annotation.
+
+    The evaluator uses the rule's name for the annotation. Start and end times
+    preserve nanosecond precision.
+    """
+
+    # pandas.Timestamp has no pydantic schema, so it is validated with isinstance.
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    rule_name: str
+    start_time: pd.Timestamp | datetime
+    end_time: pd.Timestamp | datetime
+    proto: Any | None = Field(default=None, exclude=True)
+
+    @classmethod
+    def _from_proto(cls, proto: DryRunAnnotationProto) -> RulePreviewAnnotation:
+        return cls(
+            proto=proto,
+            rule_name=proto.name,
+            start_time=to_timestamp_nanos(proto.start_time),
+            end_time=to_timestamp_nanos(proto.end_time),
+        )
+
+
+class RulePreviewResult(BaseModel):
+    """Predicted annotations for the selected rules.
+
+    `annotation_count` includes all matches. The evaluator may omit details
+    from `annotations` when a response is too large.
+    """
+
+    annotation_count: int
+    annotations: list[RulePreviewAnnotation]
+
+    @classmethod
+    def _from_proto(cls, proto: EvaluateRulesPreviewResponse) -> RulePreviewResult:
+        return cls(
+            annotation_count=proto.created_annotation_count,
+            annotations=[
+                RulePreviewAnnotation._from_proto(annotation)
+                for annotation in proto.dry_run_annotations
+            ],
         )

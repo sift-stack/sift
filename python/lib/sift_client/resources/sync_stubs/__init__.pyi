@@ -92,7 +92,13 @@ if TYPE_CHECKING:
         ResourceAttributeValueLike,
         ResourceAttributeValueType,
     )
-    from sift_client.sift_types.rule import Rule, RuleCreate, RuleUpdate, RuleVersion
+    from sift_client.sift_types.rule import (
+        Rule,
+        RuleCreate,
+        RulePreviewResult,
+        RuleUpdate,
+        RuleVersion,
+    )
     from sift_client.sift_types.run import Run, RunCreate, RunUpdate
     from sift_client.sift_types.tag import Tag, TagUpdate
     from sift_client.sift_types.test_report import (
@@ -3778,6 +3784,57 @@ class RulesAPI:
 
         Returns:
             A list of RuleVersion objects matching the filters, ordered by newest versions first.
+        """
+        ...
+
+    def preview(
+        self,
+        *,
+        run: Run | str,
+        rules: Rule | str | Sequence[Rule | str] | None = None,
+        rule_configs: Sequence[RuleCreate | dict] | None = None,
+        report_template: ReportTemplate | str | None = None,
+        start_time: datetime | str | int | float | None = None,
+        end_time: datetime | str | int | float | None = None,
+        organization_id: str | None = None,
+    ) -> RulePreviewResult:
+        """Preview the annotations rules would generate on a run.
+
+        Choose exactly one rule source. Preview evaluates drafts inline and
+        creates no rules, rule versions, reports, or annotations. To limit the
+        time window, pass either or both bounds as datetimes, ISO 8601 strings,
+        or Unix timestamps in seconds.
+
+        Args:
+            run: Run or run ID to evaluate.
+            rules: A saved Rule, a rule ID, or a sequence of either. A Rule uses
+                its loaded version. An ID uses the current version. Use
+                `get(client_key=...)` to look up a rule by client key or
+                `get_rule_version(...)` to preview a specific version.
+            rule_configs: Unsaved RuleCreate objects or dictionaries as accepted by
+                `create`. Each draft must specify `asset_ids` or `asset_tag_ids`.
+                Drafts with different asset selections are sent as separate requests.
+                The client combines the results automatically.
+            report_template: Report template or template ID selecting the rules.
+            start_time: Start of the preview window. Defaults to the run start.
+            end_time: End of the preview window. Defaults to the run end.
+            organization_id: Organization ID for users in multiple organizations.
+
+        Returns:
+            The predicted annotation count and available annotation details.
+
+        Raises:
+            ValueError: The run is missing, the rule selection is empty or ambiguous,
+                or a draft has no asset or tag selection.
+
+        Examples:
+            ```python
+            rule = client.rules.get(client_key="high-temperature")
+            saved = client.rules.preview(run=run, rules=rule)
+            preview = client.rules.preview(run=run, rule_configs=[draft])
+            for annotation in preview.annotations:
+                print(annotation.rule_name, annotation.start_time, annotation.end_time)
+            ```
         """
         ...
 

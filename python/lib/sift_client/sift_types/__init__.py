@@ -231,6 +231,8 @@ from sift_client.sift_types.rule import (
     RuleActionType,
     RuleAnnotationType,
     RuleCreate,
+    RulePreviewAnnotation,
+    RulePreviewResult,
     RuleUpdate,
     RuleVersion,
 )
@@ -369,6 +371,8 @@ __all__ = [
     "RuleCreate",
     "RuleEvaluationDetails",
     "RuleEvaluationStatusDetails",
+    "RulePreviewAnnotation",
+    "RulePreviewResult",
     "RuleStatistics",
     "RuleUpdate",
     "RuleVersion",

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import logging
+from itertools import groupby
 from typing import TYPE_CHECKING, Any, Sequence, cast
 
 from sift.common.type.v1.resource_identifier_pb2 import (
+    Ids,
     NamedResources,
     Names,
     ResourceIdentifier,
@@ -14,7 +16,9 @@ from sift.rule_evaluation.v1.rule_evaluation_pb2 import (
     EvaluateRulesAnnotationOptions,
     EvaluateRulesFromCurrentRuleVersions,
     EvaluateRulesFromReportTemplate,
+    EvaluateRulesFromRuleConfigs,
     EvaluateRulesFromRuleVersions,
+    EvaluateRulesPreviewRequest,
     EvaluateRulesRequest,
     EvaluateRulesResponse,
     RunTimeRange,
@@ -60,6 +64,7 @@ from sift_client.sift_types.rule import (
     Rule,
     RuleAction,
     RuleCreate,
+    RulePreviewResult,
     RuleUpdate,
     RuleVersion,
 )
@@ -84,6 +89,55 @@ def _channel_reference_to_proto(ref: ChannelReference) -> ChannelReferenceProto:
             calculated_channel_version_id=cast("str", ref.calculated_channel)
         )
     return ChannelReferenceProto(name=cast("str", ref.channel_identifier))
+
+
+def _saved_rule_source(
+    *,
+    rule_ids: Sequence[str] | None = None,
+    rule_version_ids: Sequence[str] | None = None,
+    report_template_id: str | None = None,
+) -> dict[str, Any]:
+    """Build the saved-rule selection shared by evaluation and preview."""
+    if rule_ids:
+        identifiers = ResourceIdentifiers(ids=Ids(ids=rule_ids))
+        return {"rules": EvaluateRulesFromCurrentRuleVersions(rules=identifiers)}
+    if rule_version_ids:
+        return {"rule_versions": EvaluateRulesFromRuleVersions(rule_version_ids=rule_version_ids)}
+    if report_template_id:
+        return {
+            "report_template": EvaluateRulesFromReportTemplate(
+                report_template=ResourceIdentifier(id=report_template_id)
+            )
+        }
+    return {}
+
+
+def _saved_rule_preview_sources(rules: Sequence[Rule | str]) -> list[dict[str, Any]]:
+    """Build separate requests for current rule IDs and loaded versions."""
+    rule_ids: list[str] = []
+    versions: dict[str, str] = {}
+    sources = []
+    for rule in rules:
+        rule_id = rule._id_or_error if isinstance(rule, Rule) else rule
+        if not isinstance(rule_id, str) or not rule_id.strip():
+            raise ValueError("Rule IDs must be non-empty strings.")
+        version = rule.rule_version if isinstance(rule, Rule) else None
+        if not version or not version.rule_version_id:
+            rule_ids.append(rule_id)
+            continue
+
+        # The evaluator keys assets by rule ID. Keep versions of the same
+        # rule separate so one version cannot overwrite the other's assets.
+        if rule_id in versions:
+            sources.append(_saved_rule_source(rule_version_ids=list(versions.values())))
+            versions.clear()
+        versions[rule_id] = version.rule_version_id
+
+    if rule_ids:
+        sources.append(_saved_rule_source(rule_ids=rule_ids))
+    if versions:
+        sources.append(_saved_rule_source(rule_version_ids=list(versions.values())))
+    return sources
 
 
 class RulesLowLevelClient(LowLevelClientBase, WithGrpcClient):
@@ -633,7 +687,11 @@ class RulesLowLevelClient(LowLevelClientBase, WithGrpcClient):
                 "Pick only one rule_ids, rule_version_ids, report_template_id, or all_applicable_rules to further filter which rules to evaluate."
             )
 
-        kwargs: dict[str, Any] = {}
+        kwargs = _saved_rule_source(
+            rule_ids=rule_ids,
+            rule_version_ids=rule_version_ids,
+            report_template_id=report_template_id,
+        )
         # Time frame filters are run(ID), run_time_range(ID + start/end time), or assets(asset_ids + start/end time)
         if start_time and end_time:
             if run_id:
@@ -652,18 +710,6 @@ class RulesLowLevelClient(LowLevelClientBase, WithGrpcClient):
             kwargs["run"] = ResourceIdentifier(id=run_id)
         if all_applicable_rules:
             kwargs["all_applicable_rules"] = all_applicable_rules
-        if rule_ids:
-            kwargs["rules"] = EvaluateRulesFromCurrentRuleVersions(
-                rules=ResourceIdentifiers(ids={"ids": rule_ids})  # type: ignore[arg-type]
-            )
-        if rule_version_ids:
-            kwargs["rule_versions"] = EvaluateRulesFromRuleVersions(
-                rule_version_ids=rule_version_ids
-            )
-        if report_template_id:
-            kwargs["report_template"] = EvaluateRulesFromReportTemplate(
-                report_template=ResourceIdentifier(id=report_template_id)
-            )
         if tags:
             tag_names = [tag.name if isinstance(tag, Tag) else tag for tag in tags]
             kwargs["annotation_options"] = EvaluateRulesAnnotationOptions(
@@ -686,6 +732,66 @@ class RulesLowLevelClient(LowLevelClientBase, WithGrpcClient):
         else:
             job = None
         return response.created_annotation_count, response.report_id, job
+
+    async def evaluate_rules_preview(
+        self,
+        *,
+        run_id: str,
+        rules: Sequence[Rule | str] | None = None,
+        report_template_id: str | None = None,
+        rule_configs: Sequence[RuleCreate] | None = None,
+        start_time: datetime | str | int | float | None = None,
+        end_time: datetime | str | int | float | None = None,
+        organization_id: str | None = None,
+    ) -> RulePreviewResult:
+        """Preview rules against a run without creating rules or a report."""
+        if not isinstance(run_id, str) or not run_id.strip():
+            raise ValueError("A run is required for rule preview.")
+        if count_non_none(rules, rule_configs, report_template_id) != 1:
+            raise ValueError("Provide exactly one of rules, rule_configs, or report_template.")
+        if not (rules or report_template_id or rule_configs):
+            raise ValueError("The rule selection cannot be empty.")
+
+        if rules:
+            sources = _saved_rule_preview_sources(rules)
+        elif report_template_id:
+            if not isinstance(report_template_id, str) or not report_template_id.strip():
+                raise ValueError("The report template ID must be a non-empty string.")
+            sources = [_saved_rule_source(report_template_id=report_template_id)]
+        else:
+            configs = []
+            for draft in rule_configs or ():
+                if not draft.asset_ids and not draft.asset_tag_ids:
+                    raise ValueError(
+                        f"Draft rule {draft.name!r} requires asset_ids or asset_tag_ids for preview."
+                    )
+                configs.append(self._update_rule_request_from_create(draft))
+
+            # The evaluator indexes assets by rule ID. Drafts share an empty ID, so
+            # batch only consecutive drafts with the same asset and tag selection.
+            sources = [
+                {"rule_configs": EvaluateRulesFromRuleConfigs(configs=batch)}
+                for _, batch in groupby(configs, key=lambda config: config.asset_configuration)
+            ]
+
+        kwargs: dict[str, Any] = {"organization_id": organization_id or ""}
+        run = ResourceIdentifier(id=run_id)
+        if start_time is not None or end_time is not None:
+            kwargs["run_time_range"] = RunTimeRange(
+                run=run,
+                start_time=to_timestamp_pb(start_time) if start_time is not None else None,
+                end_time=to_timestamp_pb(end_time) if end_time is not None else None,
+            )
+        else:
+            kwargs["run"] = run
+        stub = self._grpc_client.get_stub(RuleEvaluationServiceStub)
+        combined = RulePreviewResult(annotation_count=0, annotations=[])
+        for source in sources:
+            request = EvaluateRulesPreviewRequest(**source, **kwargs)
+            result = RulePreviewResult._from_proto(await stub.EvaluateRulesPreview(request))
+            combined.annotation_count += result.annotation_count
+            combined.annotations.extend(result.annotations)
+        return combined
 
     async def get_rule_version(self, rule_version_id: str) -> Rule:
         """Get a rule at a specific version by rule_version_id.
