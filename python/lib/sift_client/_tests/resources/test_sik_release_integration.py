@@ -125,6 +125,25 @@ def _index_ns(frame: pd.DataFrame) -> list[int]:
     return [pd.Timestamp(ts).value for ts in frame.index]
 
 
+def _run_is_open(run_id: str) -> bool:
+    """Whether a run is not stopped. stop_time tracks the data bounds, so it cannot tell.
+
+    sift_client's Run has no stopped_date or is_stopped, so this reads the run over REST.
+    """
+    rest_url = os.getenv("SIFT_REST_URI", "localhost:8080")
+    if not rest_url.startswith("http"):
+        scheme = "http" if "localhost" in rest_url else "https"
+        rest_url = f"{scheme}://{rest_url}"
+    response = requests.get(
+        f"{rest_url.rstrip('/')}/api/v2/runs/{run_id}",
+        headers={"Authorization": f"Bearer {os.getenv('SIFT_API_KEY', '')}"},
+        timeout=30,
+    )
+    response.raise_for_status()
+    run = response.json()["run"]
+    return not run.get("isStopped") and run.get("stoppedDate") is None
+
+
 # ---------------------------------------------------------------------------
 # Connect and authenticate
 # ---------------------------------------------------------------------------
@@ -232,7 +251,7 @@ class TestImports:
         assert _index_ns(data["engine.rpm"]) == [START_NS + i * 1_000_000_000 for i in range(5)]
         temp = sift_client.channels.find(name="engine.temp", run=run)
         assert temp is not None
-        assert temp.units == "C"
+        assert temp.unit == "C"
 
     def test_tc_im_06_wrong_time_format_fails_fast(self, sift_client, tmp_path, asset_names):
         """TC-IM-06: RFC 3339 times imported as Unix nanoseconds fail within a minute and name the time."""
@@ -244,21 +263,24 @@ class TestImports:
 
         asset_names.append(_name("im06"))
         started = time.monotonic()
-        job = sift_client.data_import.import_from_path(
-            path, config=_csv_config(asset_names[0], ["v"]), show_progress=False
-        )
-        data_import = _wait(job)
+        # The server can refuse the file at upload, or accept it and fail the import job.
+        try:
+            job = sift_client.data_import.import_from_path(
+                path, config=_csv_config(asset_names[0], ["v"]), show_progress=False
+            )
+        except requests.HTTPError as error:
+            message = str(error)
+        else:
+            data_import = _wait(job)
+            assert data_import.status == DataImportStatus.FAILED, (
+                "an import with the wrong time format must fail"
+            )
+            assert job.job_status == JobStatus.FAILED
+            message = data_import.error_message or ""
         elapsed = time.monotonic() - started
 
-        assert data_import.status == DataImportStatus.FAILED, (
-            "an import with the wrong time format must fail"
-        )
-        assert job.job_status == JobStatus.FAILED
         assert elapsed < BAD_TIME_FORMAT_FAILS_WITHIN_SECS, f"failed after {elapsed:.0f}s"
-        message = (data_import.error_message or "").lower()
-        assert "time" in message, (
-            f"the error should name the time format: {data_import.error_message!r}"
-        )
+        assert "time" in message.lower(), f"the error should name the time format: {message!r}"
 
     def test_tc_im_07_second_file_into_an_open_run(self, sift_client, tmp_path, asset_names):
         """TC-IM-07: run.import_data adds a second file to a run that leave_run_open kept open."""
@@ -275,9 +297,7 @@ class TestImports:
             )
         )
         run = sift_client.data_import.get_run(first_import.id_)
-        assert sift_client.runs.get(run_id=run.id_).stop_time is None, (
-            "leave_run_open keeps the run open"
-        )
+        assert _run_is_open(run.id_), "leave_run_open keeps the run open"
 
         second = _write_csv(
             tmp_path / "second.csv", {"flow": [10.0, 20.0, 30.0]}, START_NS + 10_000_000_000
@@ -293,7 +313,7 @@ class TestImports:
         assert sift_client.data_import.get_run(second_import.id_).id_ == run.id_, (
             "both files land in one run"
         )
-        assert sift_client.runs.get(run_id=run.id_).stop_time is None, "the run is still open"
+        assert _run_is_open(run.id_), "the run is still open"
 
         data = _read(sift_client, run, ["pressure", "flow"])
         assert _values(data["pressure"]) == [1.0, 2.0, 3.0]
