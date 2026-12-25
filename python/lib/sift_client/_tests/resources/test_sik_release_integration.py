@@ -2,11 +2,12 @@
 
 Each test is a case from the "SIK Test Cases" Notion database and is named after its Case ID.
 They cover what the unit tests cannot: that the server accepts, imports, streams and exports the
-data the client sends. Run them with ``just test-integration`` and SIFT_GRPC_URI, SIFT_REST_URI
-and SIFT_API_KEY set, or select them alone with ``-k sik``.
+data the client sends. Run them with SIFT_GRPC_URI, SIFT_REST_URI and SIFT_API_KEY set:
 
-Every test creates its own asset, named ``sik-qe-<case>-<id>``, and archives it at the end, so
-none of them needs the NostromoLV426 data.
+    uv run pytest -m integration -k sik
+
+Each test that writes data creates its own ``sik-qe-<case>-<id>`` assets and archives them, with
+their runs, at the end. None of them needs the NostromoLV426 data.
 """
 
 from __future__ import annotations
@@ -97,8 +98,8 @@ def _csv_config(
     )
 
 
-def _wait(job) -> DataImport:
-    job.wait_until_complete(polling_interval_secs=1, timeout_secs=IMPORT_TIMEOUT_SECS)
+def _wait(job, timeout_secs: float = IMPORT_TIMEOUT_SECS) -> DataImport:
+    job.wait_until_complete(polling_interval_secs=1, timeout_secs=timeout_secs)
     return job.get_data_import()
 
 
@@ -125,28 +126,16 @@ def _index_ns(frame: pd.DataFrame) -> list[int]:
     return [pd.Timestamp(ts).value for ts in frame.index]
 
 
-def _run_is_open(run_id: str) -> bool:
+def _run_is_open(sift_client, run_id: str) -> bool:
     """Whether a run is not stopped. stop_time tracks the data bounds, so it cannot tell.
 
     sift_client's Run has no stopped_date or is_stopped, so this reads the run over REST.
     """
-    rest_url = os.getenv("SIFT_REST_URI", "localhost:8080")
-    if not rest_url.startswith("http"):
-        scheme = "http" if "localhost" in rest_url else "https"
-        rest_url = f"{scheme}://{rest_url}"
-    response = requests.get(
-        f"{rest_url.rstrip('/')}/api/v2/runs/{run_id}",
-        headers={"Authorization": f"Bearer {os.getenv('SIFT_API_KEY', '')}"},
-        timeout=30,
-    )
+    response = sift_client.rest_client.get(f"/api/v2/runs/{run_id}")
     response.raise_for_status()
     run = response.json()["run"]
-    return not run.get("isStopped") and run.get("stoppedDate") is None
-
-
-# ---------------------------------------------------------------------------
-# Connect and authenticate
-# ---------------------------------------------------------------------------
+    assert "isStopped" in run, f"GetRun has no isStopped field: {sorted(run)}"
+    return not run["isStopped"] and run.get("stoppedDate") is None
 
 
 class TestConnect:
@@ -162,17 +151,6 @@ class TestConnect:
             )
         )
 
-    def _rest_ping(self, api_key: str) -> requests.Response:
-        rest_url = os.getenv("SIFT_REST_URI", "localhost:8080")
-        if not rest_url.startswith("http"):
-            scheme = "http" if "localhost" in rest_url else "https"
-            rest_url = f"{scheme}://{rest_url}"
-        return requests.get(
-            f"{rest_url.rstrip('/')}/api/v1/ping",
-            headers={"Authorization": f"Bearer {api_key}"},
-            timeout=30,
-        )
-
     def _assert_refused(self, api_key: str) -> None:
         import grpc
 
@@ -184,7 +162,7 @@ class TestConnect:
             client.assets.list_(limit=1)
         assert list_refused.value.code() == grpc.StatusCode.UNAUTHENTICATED
 
-        response = self._rest_ping(api_key)
+        response = client.rest_client.get("/api/v1/ping")
         assert response.status_code == 401, response.text[:512]
 
     def test_tc_cn_02_bad_api_key_is_refused(self):
@@ -201,11 +179,6 @@ class TestConnect:
         if not revoked:
             pytest.skip("Set SIK_REVOKED_API_KEY to a key revoked at least 90 seconds ago.")
         self._assert_refused(revoked)
-
-
-# ---------------------------------------------------------------------------
-# Imports
-# ---------------------------------------------------------------------------
 
 
 class TestImports:
@@ -248,7 +221,9 @@ class TestImports:
         data = _read(sift_client, run, ["engine.rpm", "engine.temp"])
         assert _values(data["engine.rpm"]) == [1000.0, 1100.0, 1200.0, 1300.0, 1400.0]
         assert _values(data["engine.temp"]) == pytest.approx([20.5, 21.0, 21.5, 22.0, 22.5])
-        assert _index_ns(data["engine.rpm"]) == [START_NS + i * 1_000_000_000 for i in range(5)]
+        expected_ns = [START_NS + i * 1_000_000_000 for i in range(5)]
+        assert _index_ns(data["engine.rpm"]) == expected_ns
+        assert _index_ns(data["engine.temp"]) == expected_ns
         temp = sift_client.channels.find(name="engine.temp", run=run)
         assert temp is not None
         assert temp.unit == "C"
@@ -264,14 +239,25 @@ class TestImports:
         asset_names.append(_name("im06"))
         started = time.monotonic()
         # The server can refuse the file at upload, or accept it and fail the import job.
+        upload_error: requests.HTTPError | None = None
         try:
             job = sift_client.data_import.import_from_path(
                 path, config=_csv_config(asset_names[0], ["v"]), show_progress=False
             )
         except requests.HTTPError as error:
-            message = str(error)
+            upload_error = error
+            job = None
+
+        if upload_error is not None:
+            response = upload_error.response
+            assert response is not None, f"the upload failed without a response: {upload_error}"
+            assert 400 <= response.status_code < 500, (
+                f"the upload must be refused as a client error: {upload_error}"
+            )
+            message = response.text
         else:
-            data_import = _wait(job)
+            assert job is not None
+            data_import = _wait(job, timeout_secs=BAD_TIME_FORMAT_FAILS_WITHIN_SECS)
             assert data_import.status == DataImportStatus.FAILED, (
                 "an import with the wrong time format must fail"
             )
@@ -280,7 +266,11 @@ class TestImports:
         elapsed = time.monotonic() - started
 
         assert elapsed < BAD_TIME_FORMAT_FAILS_WITHIN_SECS, f"failed after {elapsed:.0f}s"
-        assert "time" in message.lower(), f"the error should name the time format: {message!r}"
+        lowered = message.lower()
+        assert "time" in lowered, f"the error should name the time: {message!r}"
+        assert "format" in lowered or "parse" in lowered, (
+            f"the error should name the format: {message!r}"
+        )
 
     def test_tc_im_07_second_file_into_an_open_run(self, sift_client, tmp_path, asset_names):
         """TC-IM-07: run.import_data adds a second file to a run that leave_run_open kept open."""
@@ -297,7 +287,7 @@ class TestImports:
             )
         )
         run = sift_client.data_import.get_run(first_import.id_)
-        assert _run_is_open(run.id_), "leave_run_open keeps the run open"
+        assert _run_is_open(sift_client, run.id_), "leave_run_open keeps the run open"
 
         second = _write_csv(
             tmp_path / "second.csv", {"flow": [10.0, 20.0, 30.0]}, START_NS + 10_000_000_000
@@ -313,11 +303,14 @@ class TestImports:
         assert sift_client.data_import.get_run(second_import.id_).id_ == run.id_, (
             "both files land in one run"
         )
-        assert _run_is_open(run.id_), "the run is still open"
+        assert _run_is_open(sift_client, run.id_), "the run is still open"
 
         data = _read(sift_client, run, ["pressure", "flow"])
         assert _values(data["pressure"]) == [1.0, 2.0, 3.0]
         assert _values(data["flow"]) == [10.0, 20.0, 30.0]
+
+        run.stop()
+        assert not _run_is_open(sift_client, run.id_), "run.stop() stops the run"
 
     def test_tc_py_02_gzip_import_matches_an_uncompressed_import(
         self, sift_client, tmp_path, asset_names
@@ -325,16 +318,16 @@ class TestImports:
         """TC-PY-02: a single file imported with compression="gzip" holds the same data as without it."""
         values = [float(v) for v in range(200)]
         path = _write_csv(tmp_path / "plain.csv", {"v": values})
-        asset_names.append(_name("py02"))
 
         imports = {}
         for compression in (None, "gzip"):
+            # Separate assets, so one import's points cannot answer the other's read.
+            asset = _name(f"py02-{compression or 'plain'}")
+            asset_names.append(asset)
             imports[compression] = _succeeded(
                 sift_client.data_import.import_from_path(
                     path,
-                    config=_csv_config(
-                        asset_names[0], ["v"], run_name=_name(f"py02-{compression}")
-                    ),
+                    config=_csv_config(asset, ["v"]),
                     compression=compression,
                     show_progress=False,
                 )
@@ -377,29 +370,25 @@ class TestImports:
         raw_run, raw_channels = results[False]
         scaled_run, scaled_channels = results[True]
         assert sorted(c.name for c in raw_channels) == sorted(c.name for c in scaled_channels)
-        numeric = [
-            c
-            for c in raw_channels
-            if c.data_type in (ChannelDataType.DOUBLE, ChannelDataType.FLOAT)
-        ][:20]
+        # Raw words are often integers and scaled values floats, so compare every channel.
+        scaled_by_name = {c.name: c for c in scaled_channels}
         differs = False
-        for channel in numeric:
-            scaled = next(c for c in scaled_channels if c.name == channel.name)
+        for channel in raw_channels:
+            scaled = scaled_by_name[channel.name]
             raw_frame = sift_client.channels.get_data(
                 channels=[channel], run=raw_run, limit=50, show_progress=False
-            )
+            ).get(channel.name)
             scaled_frame = sift_client.channels.get_data(
                 channels=[scaled], run=scaled_run, limit=50, show_progress=False
-            )
-            if _values(raw_frame[channel.name]) != _values(scaled_frame[channel.name]):
+            ).get(channel.name)
+            if raw_frame is None or scaled_frame is None or raw_frame.empty:
+                continue
+            raw_values = raw_frame.iloc[:, 0].tolist()
+            scaled_values = scaled_frame.iloc[:, 0].tolist()
+            if raw_values != scaled_values:
                 differs = True
                 break
         assert differs, "scale_values=True should apply TMATS conversions to at least one channel"
-
-
-# ---------------------------------------------------------------------------
-# Exports
-# ---------------------------------------------------------------------------
 
 
 class TestExports:
@@ -421,7 +410,6 @@ class TestExports:
             asset_id=sift_client.data_import.get_run(data_import.id_).asset_ids[0]
         )
 
-        # Seconds 5 to 9 of 0 to 19.
         start = pd.Timestamp(START_NS + 5_000_000_000, tz="UTC").to_pydatetime()
         stop = pd.Timestamp(START_NS + 9_000_000_000, tz="UTC").to_pydatetime()
         job = sift_client.data_export.export(
@@ -436,24 +424,20 @@ class TestExports:
         parquet_files = [f for f in files if f.suffix == ".parquet"]
         assert parquet_files, f"no Parquet file in the export: {[f.name for f in files]}"
 
-        table = pq.read_table(parquet_files[0]).to_pandas()
-        speed_columns = [c for c in table.columns if "speed" in str(c)]
-        assert speed_columns, f"no speed column in {list(table.columns)}"
-        exported = table[speed_columns[0]].dropna().astype(float).tolist()
-        assert exported, "the range holds data"
-        assert set(exported) <= set(values[5:10]), f"data outside seconds 5 to 9: {exported}"
-        assert exported[0] == 5.0, exported
-        assert exported[-1] in (8.0, 9.0), exported  # the stop time may be exclusive
-
-
-# ---------------------------------------------------------------------------
-# Streaming
-# ---------------------------------------------------------------------------
+        exported: list[float] = []
+        for parquet_file in sorted(parquet_files):
+            table = pq.read_table(parquet_file).to_pandas()
+            speed_columns = [c for c in table.columns if "speed" in str(c)]
+            assert speed_columns, f"no speed column in {parquet_file.name}: {list(table.columns)}"
+            exported += table[speed_columns[0]].dropna().astype(float).tolist()
+        # The stop time may be inclusive or exclusive.
+        assert exported in (values[5:9], values[5:10]), f"seconds 5 to 9 expected: {exported}"
 
 
 async def _stream(
     sift_client, asset_name: str, channel: str, points: list[tuple[datetime, float]]
-) -> None:
+) -> float:
+    """Streams the points and returns the time.monotonic() of the last send."""
     from sift_client.resources.ingestion import StreamingMode, TracingConfig
     from sift_client.sift_types.ingestion import ChannelConfig, FlowConfig, IngestionConfigCreate
 
@@ -465,8 +449,11 @@ async def _stream(
         streaming_mode=StreamingMode.LIVE_ONLY,
         tracing_config=TracingConfig.disabled(),
     ) as stream:
+        last_sent = time.monotonic()
         for timestamp, value in points:
             await stream.send(flow.as_flow(timestamp=timestamp, values={channel: value}))
+            last_sent = time.monotonic()
+    return last_sent
 
 
 async def _poll_points(
@@ -474,9 +461,13 @@ async def _poll_points(
 ):
     deadline = time.monotonic() + within_secs
     frame = pd.DataFrame()
+    channel = None
     while time.monotonic() < deadline:
-        asset = sift_client.assets.find(name=asset_name)
-        channel = sift_client.channels.find(name=channel_name, asset=asset.id_) if asset else None
+        if channel is None:
+            asset = sift_client.assets.find(name=asset_name)
+            channel = (
+                sift_client.channels.find(name=channel_name, asset=asset.id_) if asset else None
+            )
         if channel is not None:
             data = sift_client.channels.get_data(
                 channels=[channel],
@@ -507,11 +498,10 @@ class TestStreaming:
         base = pd.Timestamp.now(tz="UTC").floor("s")
         # Sub-microsecond offsets, so a client or server that keeps only microseconds fails the check.
         points = [
-            (base + pd.Timedelta(nanoseconds=i * 250_000_000 + 123_789), float(i)) for i in range(4)
+            (base + pd.Timedelta(i * 250_000_000 + 123_789, unit="ns"), float(i)) for i in range(4)
         ]
 
-        sent_at = time.monotonic()
-        await _stream(sift_client, asset_names[0], channel, points)
+        sent_at = await _stream(sift_client, asset_names[0], channel, points)
         frame = await _poll_points(
             sift_client,
             asset_names[0],
