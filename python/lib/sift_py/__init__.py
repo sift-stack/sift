@@ -920,8 +920,7 @@ are created they become viewable in the Sift application.
 
 ## More Examples
 
-For more comphrensive examples demonstrating a little bit of everything, you may
-visit the [examples directory](https://github.com/sift-stack/sift/tree/main/python/examples) in the project repo.
+The [Python examples](https://github.com/sift-stack/sift/tree/main/python/examples) use `sift_client`.
 """
 
 import warnings

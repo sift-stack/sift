@@ -3,28 +3,53 @@
 import runpy
 import sys
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock, create_autospec
 
 import pandas as pd
 import pytest
 from sift.rules.v1.rules_pb2 import Rule as RuleProto
 
-from sift_client.resources.ingestion import IngestionConfigStreamingClient
+from sift_client import SiftClient
+from sift_client.resources import (
+    CalculatedChannelsAPI,
+    ChannelsAPI,
+    DataImportAPI,
+    IngestionAPIAsync,
+    IngestionConfigStreamingClient,
+    ReportsAPI,
+    ReportTemplatesAPI,
+    RulesAPI,
+    RunsAPI,
+)
 from sift_client.sift_types import (
     Channel,
+    Job,
     ReportRuleStatus,
     Rule,
+    RuleCreate,
     RuleEvaluationDetails,
     RulePreviewResult,
+    RuleUpdate,
 )
+from sift_client.sift_types.data_import import DataImportStatus, TimeFormat
 
 EXAMPLES = Path(__file__).resolve().parents[3] / "examples"
 
 
 @pytest.fixture
 def example(monkeypatch, mock_client):
+    # Check the examples' calls against the SDK signatures without making requests.
+    mock_client.calculated_channels = create_autospec(CalculatedChannelsAPI, instance=True)
+    mock_client.channels = create_autospec(ChannelsAPI, instance=True)
+    mock_client.data_import = create_autospec(DataImportAPI, instance=True)
+    mock_client.reports = create_autospec(ReportsAPI, instance=True)
+    mock_client.reports.templates = create_autospec(ReportTemplatesAPI, instance=True)
+    mock_client.rules = create_autospec(RulesAPI, instance=True)
+    mock_client.runs = create_autospec(RunsAPI, instance=True)
     monkeypatch.setattr("dotenv.load_dotenv", lambda: None)
-    monkeypatch.setattr("sift_client.SiftClient", lambda **kwargs: mock_client)
+    monkeypatch.setattr(
+        "sift_client.SiftClient", create_autospec(SiftClient, return_value=mock_client)
+    )
 
     def run(script, *args):
         path = str(EXAMPLES / script)
@@ -36,12 +61,11 @@ def example(monkeypatch, mock_client):
 
 @pytest.fixture
 def stream(mock_client):
-    stream = MagicMock(spec=IngestionConfigStreamingClient)
+    mock_client.async_.ingestion = create_autospec(IngestionAPIAsync, instance=True)
+    stream = create_autospec(IngestionConfigStreamingClient, instance=True)
     stream.__aenter__.return_value = stream
     stream.get_run_id.return_value = "example-run"
-    mock_client.async_.ingestion.create_ingestion_config_streaming_client = AsyncMock(
-        return_value=stream
-    )
+    mock_client.async_.ingestion.create_ingestion_config_streaming_client.return_value = stream
     return stream
 
 
@@ -64,17 +88,31 @@ def test_stream_produces_one_temperature_excursion(example, stream, capsys):
     stream.__aexit__.assert_awaited_once()
 
 
-@pytest.mark.parametrize("single", [True, False])
-def test_csv_aligns_sparse_samples(example, stream, single):
-    paths = [str(EXAMPLES / "ingestion/vehicle.csv")] if single else []
-    example("ingestion/stream_csv.py", *paths)
-    (flows,) = stream.batch_send.await_args.args
-    assert len(flows) == (8 if single else 9)
-    assert [f.timestamp for f in flows] == sorted(f.timestamp for f in flows)
-    if not single:
-        # The battery has a reading at 2.5 seconds, between two vehicle samples.
-        assert (flows[3].timestamp - flows[0].timestamp).total_seconds() == 2.5
-        assert [value.name for value in flows[3].channel_values] == ["voltage"]
+def test_csv_files_share_one_run(example, mock_client, monkeypatch, capsys):
+    monkeypatch.setenv("ASSET_NAME", "demo")
+    upload = mock_client.data_import.import_from_path
+    job = upload.return_value = create_autospec(Job, instance=True)
+    job.get_data_import.return_value.status = DataImportStatus.SUCCEEDED
+    job.get_data_import.return_value.run_id = "csv-run"
+
+    example("data_import/csv/multiple_files.py")
+
+    upload.assert_called_once()
+    (paths,) = upload.call_args.args
+    assert [path.name for path in paths] == ["vehicle.csv", "battery.csv"]
+    assert upload.call_args.kwargs["asset"] == "demo"
+    configs = upload.call_args.kwargs["config"]
+    assert configs[paths[0]].time_column == configs[paths[1]].time_column
+    for path in paths:
+        config = configs[path]
+        assert config.time_column.format == TimeFormat.RELATIVE_SECONDS
+        assert config.time_column.relative_start_time.tzinfo is not None
+        headers = pd.read_csv(path, nrows=0).columns
+        assert headers[config.time_column.column - 1] == "seconds"
+        assert all(headers[col.column - 1] == col.name for col in config.data_columns)
+        config._to_proto()
+    job.wait_until_complete.assert_called_once()
+    assert "Run ID: csv-run" in capsys.readouterr().out
 
 
 def test_mixed_channel_read(example, mock_client):
@@ -114,14 +152,17 @@ def test_preview_draft_and_saved_rule(example, mock_client):
 
 
 @pytest.mark.parametrize("script", ["evaluate", "templates"])
-def test_report_examples(example, mock_client, script):
+@pytest.mark.parametrize("existing", [False, True])
+def test_report_examples(example, mock_client, script, existing):
     mock_client.runs.get.return_value.asset_ids = ["asset"]
     rules = []
     for name in ["standard", "external"] if script == "evaluate" else ["standard"]:
         proto = RuleProto(rule_id=name, name=name, is_external=name == "external")
         proto.conditions.add().actions.add()
         rules.append(Rule._from_proto(proto))
-    mock_client.rules.batch_update_or_create_rules.return_value = rules
+    mock_client.rules.find.return_value = rules[0] if existing else None
+    save = mock_client.rules.batch_update_or_create_rules
+    save.side_effect = [[rule] for rule in rules]
     reports = mock_client.reports
     create = reports.create_from_rules if script == "evaluate" else reports.create_from_template
     create.return_value.job_details = RuleEvaluationDetails(report_id="report")
@@ -130,9 +171,19 @@ def test_report_examples(example, mock_client, script):
     ]
     example(f"reports/{script}.py", "--run-id", "run")
     reports.wait_until_complete.assert_called_once_with(job=create.return_value, timeout_secs=120)
+    (standard,) = save.call_args_list[0].args[0]
+    assert standard.client_key == "example-high-temperature-asset"
+    mock_client.rules.find.assert_called_once_with(client_keys=[standard.client_key])
+    if existing:
+        assert isinstance(standard, RuleUpdate)
+        assert standard.resource_id == rules[0].id_
+    else:
+        assert isinstance(standard, RuleCreate)
     if script == "evaluate":
-        (configs,) = mock_client.rules.batch_update_or_create_rules.call_args.args
-        assert [c.is_external for c in configs] == [False, True]
+        (external,) = save.call_args_list[1].args[0]
+        assert external.is_external
+        assert external.client_key is None
+        assert create.call_args.kwargs["rules"] == rules
     else:
         assert create.call_args.kwargs["report_template"] is reports.templates.update.return_value
 
@@ -142,8 +193,9 @@ def test_import_examples_reference_bundled_files(example, mock_client, monkeypat
     monkeypatch.chdir(script.parent)
     for variable in ("SIFT_GRPC_URI", "SIFT_REST_URI", "SIFT_API_KEY", "ASSET_NAME"):
         monkeypatch.setenv(variable, "example")
-    example(script)
     upload = mock_client.data_import.import_from_path
+    upload.return_value = create_autospec(Job, instance=True)
+    example(script)
     assert Path(upload.call_args.args[0]).is_file()
     # Explicit layouts must serialize before the SDK can submit an import job.
     config = upload.call_args.kwargs.get("config")

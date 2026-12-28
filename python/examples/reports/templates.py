@@ -1,5 +1,7 @@
 """Create a report template, update its description and use it to evaluate a run."""
 
+from __future__ import annotations
+
 import argparse
 from uuid import uuid4
 
@@ -14,6 +16,7 @@ from sift_client.sift_types import (
     RuleAnnotationType,
     RuleCreate,
     RuleEvaluationDetails,
+    RuleUpdate,
 )
 
 
@@ -28,21 +31,28 @@ def main() -> None:
     if len(run.asset_ids) != 1:
         parser.error("Choose a run with one asset and a temperature channel.")
 
-    suffix = uuid4().hex[:8]
-    temperature_check = RuleCreate(
-        name=f"High temperature {suffix}",
+    asset_id = run.asset_ids[0]
+    temperature_check: RuleCreate | RuleUpdate = RuleCreate(
+        name=f"High temperature {asset_id[:8]}",
+        client_key=f"example-high-temperature-{asset_id}",
         description="Review intervals above 80 °C.",
-        asset_ids=[run.asset_ids[0]],
+        asset_ids=[asset_id],
         expression="$1 > 80",
         channel_references=[
             ChannelReference(channel_reference="$1", channel_identifier="temperature")
         ],
         action=RuleAction.annotation(RuleAnnotationType.DATA_REVIEW, tags=[]),
     )
+    # Use the same rule for every run of this asset, including in evaluate.py.
+    existing = client.rules.find(client_keys=[temperature_check.client_key])
+    if existing:
+        temperature_check = RuleUpdate(**temperature_check.model_dump(exclude_unset=True))
+        temperature_check.resource_id = existing.id_
     (rule,) = client.rules.batch_update_or_create_rules([temperature_check])
     print(f"Rule ID: {rule.id_}")
 
     # A template collects saved rules in the order they should appear on each report.
+    suffix = uuid4().hex[:8]
     template = client.reports.templates.create(
         ReportTemplateCreate(name=f"Temperature checks {suffix}", rule_ids=[rule])
     )

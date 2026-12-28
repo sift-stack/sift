@@ -7,7 +7,7 @@ in m/s, skip straight to the task you want to try.
 | Task | Script | Input |
 | --- | --- | --- |
 | Generate sample telemetry | [ingestion/stream.py](ingestion/stream.py) | No data required |
-| Stream one or more CSV files | [ingestion/stream_csv.py](ingestion/stream_csv.py) | Bundled samples or file paths |
+| Import two CSV files into one run | [data_import/csv/multiple_files.py](data_import/csv/multiple_files.py) | Bundled samples |
 | Read recorded and calculated values | [channels/read.py](channels/read.py) | Run ID, optional calculation ID |
 | Save a velocity calculation | [channels/calculated.py](channels/calculated.py) | Run ID |
 | Preview annotations | [rules/preview.py](rules/preview.py) | Run ID, optional rule ID |
@@ -32,7 +32,7 @@ variables, you can skip the `.env` file for the vehicle examples.
 To check your connection without creating a run, try `client.ping.ping()`
 as shown in the [Basic Usage notebook](../docs/examples/basic.ipynb).
 
-**These examples write to your Sift organization.** The streaming scripts
+**These examples write to your Sift organization.** Streaming and file imports
 create assets and runs. The calculation and report examples save resources
 that you can inspect after the scripts finish.
 
@@ -92,20 +92,21 @@ python examples/rules/preview.py --run-id "$RUN_ID" --rule-id "$RULE_ID"
 python examples/reports/templates.py --run-id "$RUN_ID"
 ```
 
-`templates.py` creates its own temperature rule, creates and updates a
-reusable template, then generates a report from it.
+Both report scripts use the same client key per asset, so reruns update
+the existing temperature rule. The external velocity rule has no client key.
+`templates.py` creates and updates a reusable template, then generates a
+report from it.
 
-## Stream CSV rows
+## Import multiple CSV files
 
-The CSV example creates a separate run. Each file has a `seconds` column for
-elapsed time and one or more numeric channels. With no arguments it combines
-[vehicle.csv](ingestion/vehicle.csv) and [battery.csv](ingestion/battery.csv)
-by elapsed time and sends a batch. You can also pass a single file or multiple
-files with distinct channel names.
+Import [vehicle.csv](data_import/csv/vehicle.csv) and
+[battery.csv](data_import/csv/battery.csv) into one run with a single
+`import_from_path()` call. Both files use the same start time, so the battery
+reading at 2.5 seconds falls between two vehicle samples. The script uses
+`ASSET_NAME` if set or generates an asset name.
 
 ```sh
-python examples/ingestion/stream_csv.py
-python examples/ingestion/stream_csv.py examples/ingestion/vehicle.csv
+python examples/data_import/csv/multiple_files.py
 ```
 
 ## Update asset metadata (optional)

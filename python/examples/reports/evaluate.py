@@ -1,5 +1,7 @@
 """Evaluate a standard rule and an external rule together in a saved report."""
 
+from __future__ import annotations
+
 import argparse
 from uuid import uuid4
 
@@ -12,6 +14,7 @@ from sift_client.sift_types import (
     RuleAnnotationType,
     RuleCreate,
     RuleEvaluationDetails,
+    RuleUpdate,
 )
 
 
@@ -26,35 +29,44 @@ def main() -> None:
     if len(run.asset_ids) != 1:
         parser.error("Choose a single-asset run with temperature and velocity channels.")
 
-    suffix = uuid4().hex[:8]
+    asset_id = run.asset_ids[0]
     review = RuleAction.annotation(RuleAnnotationType.DATA_REVIEW, tags=[])
-    standard = RuleCreate(
-        name=f"High temperature {suffix}",
+    standard: RuleCreate | RuleUpdate = RuleCreate(
+        name=f"High temperature {asset_id[:8]}",
+        client_key=f"example-high-temperature-{asset_id}",
         description="Review intervals above 80 °C.",
-        asset_ids=[run.asset_ids[0]],
+        asset_ids=[asset_id],
         expression="$1 > 80",
         channel_references=[
             ChannelReference(channel_reference="$1", channel_identifier="temperature")
         ],
         action=review,
     )
-    # External rules are managed outside Sift and have no client key.
+    # Use the same rule for every run of this asset, including in templates.py.
+    existing = client.rules.find(client_keys=[standard.client_key])
+    if existing:
+        standard = RuleUpdate(**standard.model_dump(exclude_unset=True))
+        standard.resource_id = existing.id_
+    (temperature_rule,) = client.rules.batch_update_or_create_rules([standard])
+    print(f"Rule ID: {temperature_rule.id_}")
+
+    # Save the external rule separately because it has no client key.
+    suffix = uuid4().hex[:8]
     external = RuleCreate(
         name=f"High velocity {suffix}",
         description="Review intervals above 5 m/s.",
         is_external=True,
-        asset_ids=[run.asset_ids[0]],
+        asset_ids=[asset_id],
         expression="$1 > 5",
         channel_references=[
             ChannelReference(channel_reference="$1", channel_identifier="velocity")
         ],
         action=review,
     )
-    rules = client.rules.batch_update_or_create_rules([standard, external])
-    for rule in rules:
-        label = "External rule" if rule.is_external else "Rule"
-        print(f"{label} ID: {rule.id_}")
+    (velocity_rule,) = client.rules.batch_update_or_create_rules([external])
+    print(f"External rule ID: {velocity_rule.id_}")
 
+    rules = [temperature_rule, velocity_rule]
     job = client.reports.create_from_rules(name=f"Vehicle checks {suffix}", run=run, rules=rules)
     if job is None or not isinstance(job.job_details, RuleEvaluationDetails):
         raise RuntimeError("Sift did not return a rule evaluation job.")
