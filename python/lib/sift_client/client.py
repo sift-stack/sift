@@ -133,7 +133,7 @@ class SiftClient(
     """Instance of the File Attachments API for making synchronous requests."""
 
     ingestion: IngestionAPIAsync
-    """Instance of the Ingestion API for making synchronous requests."""
+    """Use `client.async_.ingestion` to stream telemetry."""
 
     jobs: JobsAPI
     """Instance of the Jobs API for making synchronous requests."""

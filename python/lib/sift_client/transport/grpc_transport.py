@@ -1,8 +1,4 @@
-"""Transport layer for gRPC communication.
-
-This module provides a simple wrapper around sift_py/grpc/transport.py for making gRPC API calls.
-It just stores the channel and the stubs, without any additional functionality.
-"""
+"""Transport layer for gRPC communication."""
 
 from __future__ import annotations
 
@@ -107,10 +103,7 @@ class GrpcConfig:
 
 
 class GrpcClient:
-    """A simple wrapper around sift_py/grpc/transport.py for making gRPC API calls.
-
-    This class just stores the channel and the stubs, without any additional functionality.
-    """
+    """Manage authenticated gRPC channels and service stubs."""
 
     def __init__(self, config: GrpcConfig):
         """Initialize the gRPC client.

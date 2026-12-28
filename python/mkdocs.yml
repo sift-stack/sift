@@ -51,16 +51,16 @@ extra:
     provider: mike
     alias: true
 
-# Kept out of the nav but still built so the old URL redirects to the guide.
+# Keep redirects for old bookmarks.
 not_in_nav: |
   /examples/ingestion.md
   /examples/pytest_plugin_quickstart.md
   /examples/pytest_plugin.md
+  /reference/sift_py/index.md
 
 nav:
   - Home: index.md
   - Sift Client API
-  - Sift Py API
   - Examples:
       - Overview: examples/index.md
       - Client tour: examples/basic.ipynb
@@ -76,6 +76,7 @@ nav:
           - Use a report template: examples/report_templates.md
   - Guides:
       - guides/index.md
+      - Migrate from sift_py to sift_client: guides/migration.md
       - Credentials and profiles: guides/credentials.md
       - Pytest plugin:
           - Quickstart: guides/pytest_plugin/quickstart.md
@@ -135,12 +136,6 @@ plugins:
                     - sift_client.resources.sync_stubs
               - griffe_pydantic:
                   schema: false
-
-  - api-autonav:
-      nav_section_title: Sift Py API
-      modules: [ lib/sift_py ]
-      exclude_private: true
-      nav_item_prefix: ""
 
   - api-autonav:
       nav_section_title: Sift Client API

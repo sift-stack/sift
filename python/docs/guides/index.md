@@ -6,6 +6,8 @@ works and how to configure it. For runnable, end-to-end walkthroughs see the
 
 ## Available guides
 
+- [Migrate from `sift_py` to `sift_client`](migration.md) to find the replacement
+  for each module and compare old and new code for common workflows.
 - [Credentials and profiles](credentials.md): how `SiftClient` resolves its API
   key and endpoints from arguments, environment variables, and the `sift.toml`
   profiles that `sift-cli` manages.

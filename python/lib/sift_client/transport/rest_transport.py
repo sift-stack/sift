@@ -1,7 +1,4 @@
-"""Transport layer for REST communication.
-
-This module provides a simple wrapper around sift_py/rest.py for making REST API calls.
-"""
+"""Transport layer for REST communication."""
 
 from __future__ import annotations
 
@@ -75,11 +72,7 @@ class RestConfig:
 
 
 class RestClient:
-    """A client wrapper for REST APIs.
-
-    This class provides a wrapper around sift_py/rest.py for making REST API calls.
-    It handles authentication, retries, and error mapping.
-    """
+    """Handle authentication, retries, and error mapping for REST calls."""
 
     def __init__(self, config: RestConfig):
         """Initialize the REST client.

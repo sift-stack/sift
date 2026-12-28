@@ -4,7 +4,7 @@
 
 This library provides a high-level Python client for interacting with Sift APIs. It offers:
 
-- **Synchronous and asynchronous interfaces** for all operations
+- **Synchronous and asynchronous interfaces** for most resources
 - **Strong type checking** with Pydantic models
 - **Pythonic API design** with intuitive method names
 - **Comprehensive filtering** capabilities for queries
