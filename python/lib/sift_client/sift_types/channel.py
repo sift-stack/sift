@@ -316,6 +316,7 @@ class Channel(BaseType[ChannelProto, "Channel"]):
         end_time: datetime | None = None,
         limit: int | None = None,
         as_arrow: bool = False,
+        include_received_at: bool = False,
     ):
         """Retrieve channel data for this channel during the specified run.
 
@@ -325,27 +326,22 @@ class Channel(BaseType[ChannelProto, "Channel"]):
             end_time: The end time to get data for.
             limit: The maximum number of data points to return.
             as_arrow: Whether to return the data as an Arrow table.
+            include_received_at: Add a UTC ``sift_received_at`` column with the time
+                Sift received each sample. Missing timestamps are null.
 
         Returns:
             A dict of channel name to pandas DataFrame or Arrow Table object.
         """
-        if as_arrow:
-            data = self.client.channels.get_data_as_arrow(
-                channels=[self],
-                run=run_id,
-                start_time=start_time,
-                end_time=end_time,
-                limit=limit,  # type: ignore
-            )
-        else:
-            data = self.client.channels.get_data(
-                channels=[self],
-                run=run_id,
-                start_time=start_time,
-                end_time=end_time,
-                limit=limit,  # type: ignore
-            )
-        return data
+        channels = self.client.channels
+        get_data = channels.get_data_as_arrow if as_arrow else channels.get_data
+        return get_data(
+            channels=[self],
+            run=run_id,
+            start_time=start_time,
+            end_time=end_time,
+            limit=limit,
+            include_received_at=include_received_at,
+        )
 
     def update(self, update: ChannelUpdate | dict) -> Channel:
         """Update the Channel.

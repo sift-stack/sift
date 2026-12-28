@@ -82,6 +82,7 @@ class TestChannel:
             start_time=datetime(2024, 1, 1, tzinfo=timezone.utc),
             end_time=datetime(2024, 1, 2, tzinfo=timezone.utc),
             limit=100,
+            include_received_at=True,
         )
 
         # Verify client method was called with correct parameters
@@ -91,6 +92,7 @@ class TestChannel:
             start_time=datetime(2024, 1, 1, tzinfo=timezone.utc),
             end_time=datetime(2024, 1, 2, tzinfo=timezone.utc),
             limit=100,
+            include_received_at=True,
         )
         assert result == mock_data
 
@@ -103,6 +105,7 @@ class TestChannel:
         result = mock_channel.data(
             run_id="run123",
             as_arrow=True,
+            include_received_at=True,
         )
 
         # Verify get_data_as_arrow was called instead of get_data
@@ -112,6 +115,7 @@ class TestChannel:
             start_time=None,
             end_time=None,
             limit=None,
+            include_received_at=True,
         )
         mock_client.channels.get_data.assert_not_called()
         assert result == mock_data
@@ -218,13 +222,13 @@ class TestChannel:
         # Call data method with no parameters
         result = mock_channel.data()
 
-        # Verify client method was called with None values
         mock_client.channels.get_data.assert_called_once_with(
             channels=[mock_channel],
             run=None,
             start_time=None,
             end_time=None,
             limit=None,
+            include_received_at=False,
         )
         assert result == mock_data
 
