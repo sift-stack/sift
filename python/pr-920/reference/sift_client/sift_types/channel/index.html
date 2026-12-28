@@ -5266,11 +5266,12 @@ You're not viewing the latest version.
             </td>
             <td class="doc-param-details">
               <div class="doc-md-description">
-                <p>Add a UTC <code>received_at</code> column with the time
-Sift received each sample. Missing timestamps are null. Enum and
-bit-field channels currently return null for every sample. This
-bypasses the cache and preserves samples that share a data
-timestamp across pages, so you may get more rows.</p>
+                <p>Use a UTC MultiIndex with the sample's original
+<code>timestamp</code> and the time Sift received it (<code>received_at</code>).
+Missing arrival times are <code>NaT</code>, including all samples from enum
+and bit-field channels. This bypasses the cache and preserves
+samples that share a data timestamp across pages, so you may
+get more rows.</p>
               </div>
               <p>
                   <span class="doc-param-annotation">
