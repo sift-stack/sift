@@ -162,7 +162,7 @@ def _patch_deserializer(sentinel_to_frames: dict[str, dict[str, pd.DataFrame]]) 
     return patch.object(
         DataLowLevelClient,
         "try_deserialize_channel_data",
-        staticmethod(lambda s, runs: sentinel_to_frames[s]),
+        staticmethod(lambda s, runs, *, include_received_at: sentinel_to_frames[s]),
     )
 
 

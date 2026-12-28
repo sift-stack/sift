@@ -29,6 +29,8 @@ from sift_client.sift_types.channel import Channel, ChannelDataType
 from sift_client.transport import WithGrpcClient
 
 if TYPE_CHECKING:
+    from sift.data.v2.data_pb2 import DimensionIndividualWrapper
+
     from sift_client.sift_types.calculated_channel import CalculatedChannel, CalculatedChannelCreate
     from sift_client.transport.grpc_transport import GrpcClient
 
@@ -41,6 +43,18 @@ MAX_PARALLEL_DATA_REQUESTS = 500
 
 
 TimeRange = Tuple[pd.Timestamp, pd.Timestamp]
+
+
+def _received_at_index(extras: Sequence[DimensionIndividualWrapper], size: int) -> pd.DatetimeIndex:
+    timestamps: list[int | None] = [None] * size
+    for extra in extras:
+        if extra.label != "sift_received_at":
+            continue
+        for i, entry in enumerate(extra.dimension_proto_timestamp_values.values):
+            if entry.HasField("value"):
+                timestamps[i] = entry.value.ToNanoseconds()
+        break
+    return pd.DatetimeIndex(timestamps, dtype="datetime64[ns, UTC]")
 
 
 class SegmentRef(BaseModel):
@@ -578,6 +592,7 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
         end_time: pd.Timestamp,
         page_size: int,
         page_token: str,
+        include_received_at: bool,
     ) -> tuple[Sequence[Any], str]:
         """Fetch one page, keeping the point budget independent for each query."""
         request = GetDataRequest(
@@ -587,6 +602,7 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
             end_time=to_timestamp_pb(end_time),
             page_size=page_size,
             page_token=page_token,
+            include_received_at=include_received_at or None,
         )
         response = await self._grpc_client.get_stub(DataServiceStub).GetData(request)
         response = cast("GetDataResponse", response)
@@ -599,6 +615,7 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
         window: TimeRange,
         page_size: int | None,
         max_points: int | None,
+        include_received_at: bool,
         on_page: Callable[[int], None] | None = None,
     ) -> list[dict[str, pd.DataFrame]]:
         """Page one ``GetData`` query up to a point budget.
@@ -631,8 +648,14 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
                 end_time=window[1],
                 page_size=page_size,
                 page_token=page_token,
+                include_received_at=include_received_at,
             )
-            frames = [self.try_deserialize_channel_data(d, calculated_runs) for d in page]
+            frames = [
+                self.try_deserialize_channel_data(
+                    d, calculated_runs, include_received_at=include_received_at
+                )
+                for d in page
+            ]
             deserialized.extend(frames)
             if on_page is not None:
                 on_page(sum(len(df) for frame in frames for df in frame.values()))
@@ -780,6 +803,7 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
         end_time: pd.Timestamp | datetime | None = None,
         max_results: int | None = None,
         page_size: int | None = None,
+        include_received_at: bool = False,
         ignore_cache: bool = False,
         show_progress: bool = False,
     ) -> dict[str, pd.DataFrame]:
@@ -789,6 +813,7 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
         query_start = to_timestamp_nanos(start_time or datetime.fromtimestamp(0, tz=timezone.utc))
         query_end = to_timestamp_nanos(end_time or datetime.now(timezone.utc))
 
+        channels = list({channel.id_: channel for channel in channels}.values())
         self._update_name_id_map(channels)
 
         # Each query has its own page token and point budget. Only ingested
@@ -804,7 +829,7 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
         for channel in channels:
             cid = channel.id_
             assert cid is not None
-            if ignore_cache:
+            if ignore_cache or include_received_at:
                 cached_data: pd.DataFrame | None = None
                 gaps: list[TimeRange] = [(query_start, query_end)]
             else:
@@ -901,6 +926,7 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
                             window=window,
                             page_size=page_size,
                             max_points=max_results,
+                            include_received_at=include_received_at,
                             on_page=on_page,
                         )
                     finally:
@@ -934,6 +960,9 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
             else:
                 summary = f"Loaded {total:,} points"
             bar.text(summary)
+        if include_received_at:
+            return self._merge_pages(pages, initial={}, preserve_duplicates=True)
+
         ret_data = self._merge_pages(pages[:raw_count], initial=ret_data)
 
         # Pure cache hits never reach ``_update_cache`` because nothing
@@ -959,6 +988,7 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
         pages: list[list[dict[str, pd.DataFrame]]],
         *,
         initial: dict[str, pd.DataFrame],
+        preserve_duplicates: bool = False,
     ) -> dict[str, pd.DataFrame]:
         """Flatten paged channel data + any cached slices into one DataFrame per channel.
 
@@ -989,13 +1019,20 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
                 frames.insert(0, ret_data[name])
             if len(frames) == 1:
                 ret_data[name] = frames[0]
+            elif preserve_duplicates:
+                ret_data[name] = pd.concat(frames).sort_index(
+                    level=0, sort_remaining=False, kind="stable"
+                )
             else:
                 ret_data[name] = pd.concat(frames).groupby(level=0).last()
         return ret_data
 
     @staticmethod
     def try_deserialize_channel_data(
-        channel_data: Any, calculated_runs: set[str] | None = None
+        channel_data: Any,
+        calculated_runs: set[str] | None = None,
+        *,
+        include_received_at: bool = False,
     ) -> dict[str, pd.DataFrame]:
         """Decode a series, guarding against merging distinct runs of a calculation."""
         data_type = ChannelDataType.from_str(channel_data.type_url)
@@ -1028,7 +1065,13 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
             for value_obj in component.values:
                 time_column.append(to_timestamp_nanos(value_obj.timestamp))
                 value_column.append(value_obj.value)
-            df = pd.DataFrame({name: value_column}, index=time_column)
-            ret_data[name] = df
+            index: pd.MultiIndex | list[pd.Timestamp] = time_column
+            if include_received_at:
+                received_at = _received_at_index(getattr(component, "extras", ()), len(time_column))
+                index = pd.MultiIndex.from_arrays(
+                    [pd.DatetimeIndex(time_column, dtype="datetime64[ns, UTC]"), received_at],
+                    names=["timestamp", "received_at"],
+                )
+            ret_data[name] = pd.DataFrame({name: value_column}, index=index)
 
         return ret_data

@@ -1,4 +1,4 @@
-"""Exercise calculated data reads through the public API with packed gRPC responses."""
+"""Exercise channel data reads through the public API with packed gRPC responses."""
 
 from unittest.mock import AsyncMock
 
@@ -7,7 +7,7 @@ import pytest
 from sift.calculated_channels.v2 import calculated_channels_pb2 as cc
 from sift.channels.v3.channels_pb2 import Channel as ChannelProto
 from sift.common.type.v1.channel_data_type_pb2 import CHANNEL_DATA_TYPE_DOUBLE
-from sift.data.v2.data_pb2 import DoubleValues, GetDataResponse
+from sift.data.v2.data_pb2 import DimensionIndividualWrapper, DoubleValues, GetDataResponse
 
 from sift_client import SiftClient
 from sift_client.sift_types import (
@@ -50,13 +50,24 @@ def _resolved(expression="$1 * 2"):
     return result
 
 
-def _page(key, value, *, name="", second=1, run="run", token=""):
+def _page(key, *values, name="", second=1, run="run", token="", received_at=()):
     series = DoubleValues()
     series.metadata.channel.channel_id = key
     series.metadata.channel.name = name
     series.metadata.run.run_id = run
     series.metadata.asset.asset_id = "asset"
-    series.values.add(value=value).timestamp.seconds = second
+    for timestamp, value in enumerate(values, start=second):
+        series.values.add(value=value).timestamp.seconds = timestamp
+    if received_at:
+        series.extras.add(label="other")
+        extra = series.extras.add(
+            label="sift_received_at",
+            type=DimensionIndividualWrapper.TYPE_ADDITIONAL_TIMESTAMP_NANOS,
+        )
+        for nanos in received_at:
+            entry = extra.dimension_proto_timestamp_values.values.add()
+            if nanos is not None:
+                entry.value.FromNanoseconds(nanos)
     response = GetDataResponse(next_page_token=token)
     # GetData uses the bare message name as the Any type URL.
     response.data.add(type_url=series.DESCRIPTOR.full_name, value=series.SerializeToString())
@@ -93,6 +104,75 @@ async def test_ingested_read_skips_calculation_resolution(reader, voltage):
     frames = await api.get_data(channels=[voltage], ignore_cache=True)
     assert frames["voltage"]["voltage"].tolist() == [3]
     stub.BatchResolveCalculatedChannels.assert_not_called()
+
+
+async def test_received_at_is_opt_in_across_pages_and_cached_reads(reader, voltage):
+    api, stub = reader
+    received = 1_700_000_000_123_456_789
+    stub.GetData.side_effect = [
+        _page("raw-id", 3, name="voltage", received_at=[received]),
+        _page("raw-id", 3, 4, name="voltage", token="next", received_at=[None, received]),
+        _page("raw-id", 5, name="voltage", second=2),
+    ]
+    end = pd.Timestamp(4, unit="s", tz="UTC")
+    plain = await api.get_data(channels=[voltage], end_time=end)
+    assert list(plain["voltage"]) == ["voltage"]
+    assert isinstance(plain["voltage"].index, pd.DatetimeIndex)
+
+    frames = await api.get_data(channels=[voltage], end_time=end, include_received_at=True)
+    frame = frames["voltage"]
+    assert list(frame) == ["voltage"]
+    assert frame["voltage"].tolist() == [3, 4, 5]
+    assert frame.index.names == ["timestamp", "received_at"]
+    timestamps = frame.index.get_level_values("timestamp")
+    arrivals = frame.index.get_level_values("received_at")
+    assert timestamps.dtype == arrivals.dtype == "datetime64[ns, UTC]"
+    assert timestamps.tolist() == list(pd.to_datetime([1, 2, 2], unit="s", utc=True))
+    assert arrivals[1] == pd.Timestamp(received, unit="ns", tz="UTC")
+    assert arrivals.isna().tolist() == [True, False, True]
+
+    cached = await api.get_data(channels=[voltage], end_time=end)
+    pd.testing.assert_frame_equal(cached["voltage"], plain["voltage"])
+    flags = [call.args[0].include_received_at for call in stub.GetData.await_args_list]
+    assert flags == [False, True, True]
+
+
+async def test_received_at_deduplicates_channels_but_keeps_repeated_samples(reader, voltage):
+    api, stub = reader
+    page = _page("raw-id", 3, name="voltage", received_at=[123])
+    page.data.extend(_page("raw-id", 4, name="voltage", received_at=[456]).data)
+    stub.GetData.return_value = page
+
+    frames = await api.get_data(channels=[voltage, voltage.model_copy()], include_received_at=True)
+
+    stub.GetData.assert_awaited_once()
+    frame = frames["voltage"]
+    assert frame["voltage"].tolist() == [3, 4]
+    assert frame.index.get_level_values("timestamp").nunique() == 1
+    arrivals = frame.index.get_level_values("received_at")
+    assert arrivals.tolist() == list(pd.to_datetime([123, 456], unit="ns", utc=True))
+
+
+async def test_channel_named_received_at_keeps_its_values(reader, voltage):
+    api, stub = reader
+    channel = voltage.model_copy(update={"name": "received_at"})
+    stub.GetData.return_value = _page("raw-id", 3, name=channel.name, received_at=[123])
+    frames = await api.get_data(channels=[channel], include_received_at=True)
+    frame = frames[channel.name]
+    assert frame["received_at"].tolist() == [3]
+    assert frame.index.get_level_values("received_at")[0] == pd.Timestamp(123, unit="ns", tz="UTC")
+
+
+async def test_received_at_as_arrow(reader, voltage):
+    pa = pytest.importorskip("pyarrow")
+    api, stub = reader
+    stub.GetData.return_value = _page("raw-id", 3, 4, name="voltage", received_at=[123, None])
+    tables = await api.get_data_as_arrow(channels=[voltage], include_received_at=True)
+    received = tables["voltage"]["received_at"]
+    assert received.type == pa.timestamp("ns", tz="UTC")
+    assert received.cast(pa.int64()).to_pylist() == [123, None]
+    frames = await api.get_data(channels=[voltage], include_received_at=True)
+    pd.testing.assert_frame_equal(tables["voltage"].to_pandas(), frames["voltage"])
 
 
 async def test_mixed_read_paginates_saved_calculation_and_only_caches_raw(reader, voltage):

@@ -267,6 +267,7 @@ class ChannelsAPIAsync(ResourceBase):
         end_time: pd.Timestamp | datetime | None = None,
         limit: int | None = None,
         page_size: int | None = None,
+        include_received_at: bool = False,
         ignore_cache: bool = False,
         show_progress: bool | None = None,
     ) -> dict[str, pd.DataFrame]:
@@ -292,6 +293,11 @@ class ChannelsAPIAsync(ResourceBase):
             page_size: Number of data points to fetch per request. Defaults to 100,000.
                 The server caps this at 1,000,000; values above that are coerced down.
                 Increase toward 1,000,000 to reduce round-trips on large datasets.
+            include_received_at: Use a UTC MultiIndex with the sample's original
+                ``timestamp`` and the time Sift received it (``received_at``).
+                Missing arrival times are ``NaT``, including all samples from enum,
+                bit-field, and calculated channels. This bypasses the cache and preserves
+                samples that share a data timestamp across pages.
             ignore_cache: Whether to ignore cached data and fetch fresh data from the server.
             show_progress: If True, display a progress bar naming each channel as
                 its data is fetched. Defaults to True for sync, False for async.
@@ -301,6 +307,19 @@ class ChannelsAPIAsync(ResourceBase):
             A dictionary mapping channel names to pandas DataFrames containing the channel data.
 
         Examples:
+            Compare each sample's arrival time with its original timestamp.
+
+            ```python
+            data = client.channels.get_data(
+                run=run, channels=[voltage], include_received_at=True
+            )
+            df = data[voltage.name]
+            timestamps = df.index.get_level_values("timestamp")
+            delay = df.index.get_level_values("received_at") - timestamps
+            ```
+
+            Read a calculated channel alongside an ingested channel.
+
             ```python
             draft = CalculatedChannelCreate(
                 name="voltage_mv",
@@ -350,6 +369,7 @@ class ChannelsAPIAsync(ResourceBase):
             end_time=end_time,
             max_results=limit,
             page_size=page_size,
+            include_received_at=include_received_at,
             ignore_cache=ignore_cache,
             show_progress=show_progress,
         )
@@ -363,10 +383,15 @@ class ChannelsAPIAsync(ResourceBase):
         end_time: pd.Timestamp | datetime | None = None,
         limit: int | None = None,
         page_size: int | None = None,
+        include_received_at: bool = False,
         ignore_cache: bool = False,
         show_progress: bool | None = None,
     ) -> dict[str, pa.Table]:
-        """Read ingested and calculated channels as PyArrow tables. See `get_data` for options."""
+        """Read ingested and calculated channels as PyArrow tables. See `get_data` for options.
+
+        With ``include_received_at=True``, ``table.to_pandas()`` restores the
+        ``timestamp`` and ``received_at`` index levels.
+        """
         from pyarrow import Table as ArrowTable
 
         data = await self.get_data(
@@ -376,6 +401,7 @@ class ChannelsAPIAsync(ResourceBase):
             end_time=end_time,
             limit=limit,
             page_size=page_size,
+            include_received_at=include_received_at,
             ignore_cache=ignore_cache,
             show_progress=show_progress,
         )
