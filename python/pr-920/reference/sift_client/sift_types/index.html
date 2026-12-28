@@ -51679,8 +51679,11 @@ may come back in a different order.</p>
             </td>
             <td class="doc-param-details">
               <div class="doc-md-description">
-                <p>Add a UTC <code>sift_received_at</code> column with the time
-Sift received each sample. Missing timestamps are null.</p>
+                <p>Add a UTC <code>received_at</code> column with the time
+Sift received each sample. Missing timestamps are null. Enum and
+bit-field channels currently return null for every sample. This
+bypasses the cache and preserves samples that share a data
+timestamp across pages, so you may get more rows.</p>
               </div>
               <p>
                   <span class="doc-param-annotation">
