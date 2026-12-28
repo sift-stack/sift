@@ -1,0 +1,4 @@
+extend = "../pyproject.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"sift_py".msg = "Use sift_client in examples."

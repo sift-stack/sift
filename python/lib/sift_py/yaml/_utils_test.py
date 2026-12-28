@@ -20,7 +20,7 @@ import yaml
 
 from sift_py.yaml import utils
 
-EXAMPLE_CONFIG = Path(__file__).resolve().parents[3] / "examples" / "telemetry_config.example.yml"
+EXAMPLE_CONFIG = Path(__file__).parent / "fixtures" / "telemetry_config.yml"
 
 
 def _force_pure_python_pyyaml(monkeypatch: pytest.MonkeyPatch) -> None:

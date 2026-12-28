@@ -148,6 +148,28 @@ jobs:
       #   run: |
       #     uv run --python ${{ matrix.python-version }} --no-project --with-editable '.[dev-all]' pytest -m "integration"
 
+  # Pull requests exercise all scripts offline in test-python. Only trusted pushes
+  # use the dedicated examples org, and only when its endpoint is configured.
+  live-examples:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SIFT_EXAMPLES_GRPC_URI != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked --python 3.12 --extra dev-all
+      - name: Stream sample data and verify the client examples
+        env:
+          SIFT_GRPC_URI: ${{ vars.SIFT_EXAMPLES_GRPC_URI }}
+          SIFT_REST_URI: ${{ vars.SIFT_EXAMPLES_REST_URI }}
+          SIFT_API_KEY: ${{ secrets.SIFT_EXAMPLES_API_KEY }}
+        run: uv run --no-sync pytest --sift-disabled -m integration lib/sift_client/_tests/test_examples_live.py
+
   # Run the pytest-plugin test subset against pytest 7/8/9 to catch breakage
   # from pytest internals the plugin reads (see the private-surface inventory in
   # steps.py). The subset is self-contained (drives inner pytester sessions, no
@@ -201,7 +223,7 @@ jobs:
 
   python-ci-status:
     if: always()
-    needs: [changes, static-checks, test-python, test-pytest-compat]
+    needs: [changes, static-checks, test-python, test-pytest-compat, live-examples]
     runs-on: ubuntu-latest
     steps:
       - name: Check result
@@ -209,9 +231,10 @@ jobs:
           static="${{ needs.static-checks.result }}"
           tests="${{ needs.test-python.result }}"
           compat="${{ needs.test-pytest-compat.result }}"
-          if [[ ("$static" == "success" || "$static" == "skipped") && ("$tests" == "success" || "$tests" == "skipped") && ("$compat" == "success" || "$compat" == "skipped") ]]; then
-            echo "python-ci passed (static-checks: $static, test-python: $tests, test-pytest-compat: $compat)"
-          else
-            echo "python-ci failed (static-checks: $static, test-python: $tests, test-pytest-compat: $compat)"
-            exit 1
-          fi
+          examples="${{ needs.live-examples.result }}"
+          echo "static-checks: $static, test-python: $tests, test-pytest-compat: $compat, live-examples: $examples"
+          for result in "$static" "$tests" "$compat" "$examples"; do
+            if [[ "$result" != "success" && "$result" != "skipped" ]]; then
+              exit 1
+            fi
+          done

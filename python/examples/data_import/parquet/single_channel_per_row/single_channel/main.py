@@ -9,6 +9,7 @@ from sift_client.sift_types.data_import import (
     ParquetSingleChannelConfig,
     ParquetSingleChannelPerRowImportConfig,
     ParquetTimeColumn,
+    TimeFormat,
 )
 
 if __name__ == "__main__":
@@ -32,7 +33,10 @@ if __name__ == "__main__":
     # is one channel, so set single_channel with its name, data type, and units.
     config = ParquetSingleChannelPerRowImportConfig(
         asset_name=asset_name,
-        time_column=ParquetTimeColumn(path="timestamp"),
+        # The sample's timestamp column stores microseconds since the Unix epoch.
+        time_column=ParquetTimeColumn(
+            path="timestamp", format=TimeFormat.ABSOLUTE_UNIX_MICROSECONDS
+        ),
         single_channel=ParquetSingleChannelConfig(
             data_path="value",
             name="speed",

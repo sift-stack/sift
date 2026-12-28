@@ -1,6 +1,8 @@
 # Examples Directory
 
-This section contains interactive Jupyter notebook examples demonstrating how to use the Sift Python client library.
+Start with the [runnable Python examples](https://github.com/sift-stack/sift/tree/main/python/examples#readme)
+to stream a short vehicle run, read ingested and calculated channels, preview
+rules and generate reports. The notebooks below cover the client interactively.
 
 ## Available Examples
 
@@ -32,5 +34,3 @@ To run these examples on your local machine:
    ```bash
    jupyter notebook
    ```
-
-For more examples including command-line scripts, see the [examples directory](https://github.com/sift-stack/sift/tree/main/python/examples) in the repository.
