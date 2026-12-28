@@ -1433,7 +1433,8 @@ class ChannelsAPI:
                 The server caps this at 1,000,000; values above that are coerced down.
                 Increase toward 1,000,000 to reduce round-trips on large datasets.
             include_received_at: Add a ``sift_received_at`` column with the UTC time
-                Sift received each sample, or ``NaT`` when unavailable. The index
+                Sift received each sample, or ``NaT`` when unavailable. Enum, bit-field,
+                and calculated channels currently return ``NaT`` for every sample. The index
                 remains the data timestamp. This bypasses the cache and preserves
                 samples that share a data timestamp across pages.
             ignore_cache: Whether to ignore cached data and fetch fresh data from the server.
