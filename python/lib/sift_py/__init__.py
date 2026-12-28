@@ -23,7 +23,6 @@ official [Sift documentation](https://docs.siftstack.com/glossary).
     - [Buffered Ingestion](#buffered-ingestion)
 * [Downloading Telemetry](#downloading-telemetry)
 * [File attachments](#file-attachments)
-* [More Examples](#more-examples)
 
 ## Introduction
 
@@ -917,10 +916,6 @@ if __name__ == "__main__":
 See the module-level documentation for `sift_py.file_attachment` to learn uploading and downloading
 file attachments to various entities such as runs, annotations, and annotation logs. Once file attachments
 are created they become viewable in the Sift application.
-
-## More Examples
-
-The [Python examples](https://github.com/sift-stack/sift/tree/main/python/examples) use `sift_client`.
 """
 
 import warnings
