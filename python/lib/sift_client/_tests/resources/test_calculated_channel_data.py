@@ -122,8 +122,8 @@ async def test_received_at_is_opt_in_across_pages_and_cached_reads(reader, volta
     frame = frames["voltage"]
     assert frame["voltage"].tolist() == [3, 4, 5]
     assert frame.index.tolist() == list(pd.to_datetime([1, 2, 2], unit="s", utc=True))
-    assert frame["sift_received_at"].iloc[1] == pd.Timestamp(received, unit="ns", tz="UTC")
-    assert frame["sift_received_at"].isna().tolist() == [True, False, True]
+    assert frame["received_at"].iloc[1] == pd.Timestamp(received, unit="ns", tz="UTC")
+    assert frame["received_at"].isna().tolist() == [True, False, True]
 
     cached = await api.get_data(channels=[voltage], end_time=end)
     pd.testing.assert_frame_equal(cached["voltage"], plain["voltage"])
@@ -131,12 +131,27 @@ async def test_received_at_is_opt_in_across_pages_and_cached_reads(reader, volta
     assert flags == [False, True, True]
 
 
+async def test_received_at_deduplicates_channels_but_keeps_repeated_samples(reader, voltage):
+    api, stub = reader
+    page = _page("raw-id", 3, name="voltage", received_at=[123])
+    page.data.extend(_page("raw-id", 4, name="voltage", received_at=[456]).data)
+    stub.GetData.return_value = page
+
+    frames = await api.get_data(channels=[voltage, voltage.model_copy()], include_received_at=True)
+
+    stub.GetData.assert_awaited_once()
+    frame = frames["voltage"]
+    assert frame["voltage"].tolist() == [3, 4]
+    assert frame.index[0] == frame.index[1]
+    assert frame["received_at"].tolist() == list(pd.to_datetime([123, 456], unit="ns", utc=True))
+
+
 async def test_received_at_as_arrow(reader, voltage):
     pa = pytest.importorskip("pyarrow")
     api, stub = reader
     stub.GetData.return_value = _page("raw-id", 3, 4, name="voltage", received_at=[123, None])
     tables = await api.get_data_as_arrow(channels=[voltage], include_received_at=True)
-    received = tables["voltage"]["sift_received_at"]
+    received = tables["voltage"]["received_at"]
     assert received.type == pa.timestamp("ns", tz="UTC")
     assert received.cast(pa.int64()).to_pylist() == [123, None]
 

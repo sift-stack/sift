@@ -38,7 +38,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 CHANNELS_DEFAULT_PAGE_SIZE = 100_000
-_RECEIVED_AT = "sift_received_at"
 # Caps concurrent wire requests to stay within backend rate limits.
 MAX_PARALLEL_DATA_REQUESTS = 500
 
@@ -51,7 +50,7 @@ def _received_at_column(
 ) -> pd.DatetimeIndex:
     timestamps: list[int | None] = [None] * size
     for extra in extras:
-        if extra.label != _RECEIVED_AT:
+        if extra.label != "sift_received_at":
             continue
         for i, entry in enumerate(extra.dimension_proto_timestamp_values.values):
             if entry.HasField("value"):
@@ -816,6 +815,7 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
         query_start = to_timestamp_nanos(start_time or datetime.fromtimestamp(0, tz=timezone.utc))
         query_end = to_timestamp_nanos(end_time or datetime.now(timezone.utc))
 
+        channels = list({channel.id_: channel for channel in channels}.values())
         self._update_name_id_map(channels)
 
         # Each query has its own page token and point budget. Only ingested
@@ -1068,7 +1068,7 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
             df = pd.DataFrame({name: value_column}, index=time_column)
             if include_received_at:
                 received_at = _received_at_column(getattr(component, "extras", ()), len(df))
-                df.insert(1, _RECEIVED_AT, received_at)
+                df.insert(1, "received_at", received_at)
             ret_data[name] = df
 
         return ret_data
