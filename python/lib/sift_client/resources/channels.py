@@ -293,10 +293,10 @@ class ChannelsAPIAsync(ResourceBase):
             page_size: Number of data points to fetch per request. Defaults to 100,000.
                 The server caps this at 1,000,000; values above that are coerced down.
                 Increase toward 1,000,000 to reduce round-trips on large datasets.
-            include_received_at: Add a ``received_at`` column with the UTC time
-                Sift received each sample, or ``NaT`` when unavailable. Enum, bit-field,
-                and calculated channels currently return ``NaT`` for every sample. The index
-                remains the data timestamp. This bypasses the cache and preserves
+            include_received_at: Use a UTC MultiIndex with the sample's original
+                ``timestamp`` and the time Sift received it (``received_at``).
+                Missing arrival times are ``NaT``, including all samples from enum,
+                bit-field, and calculated channels. This bypasses the cache and preserves
                 samples that share a data timestamp across pages.
             ignore_cache: Whether to ignore cached data and fetch fresh data from the server.
             show_progress: If True, display a progress bar naming each channel as
@@ -314,7 +314,8 @@ class ChannelsAPIAsync(ResourceBase):
                 run=run, channels=[voltage], include_received_at=True
             )
             df = data[voltage.name]
-            delay = df["received_at"] - df.index
+            timestamps = df.index.get_level_values("timestamp")
+            delay = df.index.get_level_values("received_at") - timestamps
             ```
 
             Read a calculated channel alongside an ingested channel.
@@ -386,7 +387,11 @@ class ChannelsAPIAsync(ResourceBase):
         ignore_cache: bool = False,
         show_progress: bool | None = None,
     ) -> dict[str, pa.Table]:
-        """Read ingested and calculated channels as PyArrow tables. See `get_data` for options."""
+        """Read ingested and calculated channels as PyArrow tables. See `get_data` for options.
+
+        With ``include_received_at=True``, ``table.to_pandas()`` restores the
+        ``timestamp`` and ``received_at`` index levels.
+        """
         from pyarrow import Table as ArrowTable
 
         data = await self.get_data(

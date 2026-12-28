@@ -45,9 +45,7 @@ MAX_PARALLEL_DATA_REQUESTS = 500
 TimeRange = Tuple[pd.Timestamp, pd.Timestamp]
 
 
-def _received_at_column(
-    extras: Sequence[DimensionIndividualWrapper], size: int
-) -> pd.DatetimeIndex:
+def _received_at_index(extras: Sequence[DimensionIndividualWrapper], size: int) -> pd.DatetimeIndex:
     timestamps: list[int | None] = [None] * size
     for extra in extras:
         if extra.label != "sift_received_at":
@@ -1022,7 +1020,9 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
             if len(frames) == 1:
                 ret_data[name] = frames[0]
             elif preserve_duplicates:
-                ret_data[name] = pd.concat(frames).sort_index(kind="stable")
+                ret_data[name] = pd.concat(frames).sort_index(
+                    level=0, sort_remaining=False, kind="stable"
+                )
             else:
                 ret_data[name] = pd.concat(frames).groupby(level=0).last()
         return ret_data
@@ -1065,10 +1065,13 @@ class DataLowLevelClient(LowLevelClientBase, WithGrpcClient):
             for value_obj in component.values:
                 time_column.append(to_timestamp_nanos(value_obj.timestamp))
                 value_column.append(value_obj.value)
-            df = pd.DataFrame({name: value_column}, index=time_column)
+            index: pd.MultiIndex | list[pd.Timestamp] = time_column
             if include_received_at:
-                received_at = _received_at_column(getattr(component, "extras", ()), len(df))
-                df.insert(1, "received_at", received_at)
-            ret_data[name] = df
+                received_at = _received_at_index(getattr(component, "extras", ()), len(time_column))
+                index = pd.MultiIndex.from_arrays(
+                    [pd.DatetimeIndex(time_column, dtype="datetime64[ns, UTC]"), received_at],
+                    names=["timestamp", "received_at"],
+                )
+            ret_data[name] = pd.DataFrame({name: value_column}, index=index)
 
         return ret_data

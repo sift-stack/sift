@@ -117,13 +117,19 @@ async def test_received_at_is_opt_in_across_pages_and_cached_reads(reader, volta
     end = pd.Timestamp(4, unit="s", tz="UTC")
     plain = await api.get_data(channels=[voltage], end_time=end)
     assert list(plain["voltage"]) == ["voltage"]
+    assert isinstance(plain["voltage"].index, pd.DatetimeIndex)
 
     frames = await api.get_data(channels=[voltage], end_time=end, include_received_at=True)
     frame = frames["voltage"]
+    assert list(frame) == ["voltage"]
     assert frame["voltage"].tolist() == [3, 4, 5]
-    assert frame.index.tolist() == list(pd.to_datetime([1, 2, 2], unit="s", utc=True))
-    assert frame["received_at"].iloc[1] == pd.Timestamp(received, unit="ns", tz="UTC")
-    assert frame["received_at"].isna().tolist() == [True, False, True]
+    assert frame.index.names == ["timestamp", "received_at"]
+    timestamps = frame.index.get_level_values("timestamp")
+    arrivals = frame.index.get_level_values("received_at")
+    assert timestamps.dtype == arrivals.dtype == "datetime64[ns, UTC]"
+    assert timestamps.tolist() == list(pd.to_datetime([1, 2, 2], unit="s", utc=True))
+    assert arrivals[1] == pd.Timestamp(received, unit="ns", tz="UTC")
+    assert arrivals.isna().tolist() == [True, False, True]
 
     cached = await api.get_data(channels=[voltage], end_time=end)
     pd.testing.assert_frame_equal(cached["voltage"], plain["voltage"])
@@ -142,8 +148,19 @@ async def test_received_at_deduplicates_channels_but_keeps_repeated_samples(read
     stub.GetData.assert_awaited_once()
     frame = frames["voltage"]
     assert frame["voltage"].tolist() == [3, 4]
-    assert frame.index[0] == frame.index[1]
-    assert frame["received_at"].tolist() == list(pd.to_datetime([123, 456], unit="ns", utc=True))
+    assert frame.index.get_level_values("timestamp").nunique() == 1
+    arrivals = frame.index.get_level_values("received_at")
+    assert arrivals.tolist() == list(pd.to_datetime([123, 456], unit="ns", utc=True))
+
+
+async def test_channel_named_received_at_keeps_its_values(reader, voltage):
+    api, stub = reader
+    channel = voltage.model_copy(update={"name": "received_at"})
+    stub.GetData.return_value = _page("raw-id", 3, name=channel.name, received_at=[123])
+    frames = await api.get_data(channels=[channel], include_received_at=True)
+    frame = frames[channel.name]
+    assert frame["received_at"].tolist() == [3]
+    assert frame.index.get_level_values("received_at")[0] == pd.Timestamp(123, unit="ns", tz="UTC")
 
 
 async def test_received_at_as_arrow(reader, voltage):
@@ -154,6 +171,8 @@ async def test_received_at_as_arrow(reader, voltage):
     received = tables["voltage"]["received_at"]
     assert received.type == pa.timestamp("ns", tz="UTC")
     assert received.cast(pa.int64()).to_pylist() == [123, None]
+    frames = await api.get_data(channels=[voltage], include_received_at=True)
+    pd.testing.assert_frame_equal(tables["voltage"].to_pandas(), frames["voltage"])
 
 
 async def test_mixed_read_paginates_saved_calculation_and_only_caches_raw(reader, voltage):

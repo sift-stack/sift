@@ -326,11 +326,12 @@ class Channel(BaseType[ChannelProto, "Channel"]):
             end_time: The end time to get data for.
             limit: The maximum number of data points to return.
             as_arrow: Whether to return the data as an Arrow table.
-            include_received_at: Add a UTC ``received_at`` column with the time
-                Sift received each sample. Missing timestamps are null. Enum and
-                bit-field channels currently return null for every sample. This
-                bypasses the cache and preserves samples that share a data
-                timestamp across pages, so you may get more rows.
+            include_received_at: Use a UTC MultiIndex with the sample's original
+                ``timestamp`` and the time Sift received it (``received_at``).
+                Missing arrival times are ``NaT``, including all samples from enum
+                and bit-field channels. This bypasses the cache and preserves
+                samples that share a data timestamp across pages, so you may
+                get more rows.
 
         Returns:
             A dict of channel name to pandas DataFrame or Arrow Table object.
