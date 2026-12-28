@@ -6,7 +6,6 @@ in m/s, skip straight to the task you want to try.
 
 | Task | Script | Input |
 | --- | --- | --- |
-| Check connectivity or update asset metadata | [getting_started/main.py](getting_started/main.py) | Optional asset name |
 | Generate sample telemetry | [ingestion/stream.py](ingestion/stream.py) | No data required |
 | Stream one or more CSV files | [ingestion/stream_csv.py](ingestion/stream_csv.py) | Bundled samples or file paths |
 | Read recorded and calculated values | [channels/read.py](channels/read.py) | Run ID, optional calculation ID |
@@ -30,6 +29,9 @@ Fill in `SIFT_API_KEY`, `SIFT_GRPC_URI` and `SIFT_REST_URI` for a test
 organization. If you've already configured a Sift CLI profile or exported these
 variables, you can skip the `.env` file for the vehicle examples.
 
+To check your connection without creating a run, try `client.ping.ping()`
+as shown in the [Basic Usage notebook](../docs/examples/basic.ipynb).
+
 **These examples write to your Sift organization.** The streaming scripts
 create assets and runs. The calculation and report examples save resources
 that you can inspect after the scripts finish.
@@ -37,23 +39,17 @@ that you can inspect after the scripts finish.
 ## Create a run
 
 ```sh
-python examples/getting_started/main.py
 python examples/ingestion/stream.py
 ```
 
-The first command pings Sift. The second streams `velocity` in m/s and
-`temperature` in °C, registers a new `cooling_enabled` channel on the open
-stream and exits. It sends eight timestamped samples immediately. The motor
-heats from 65 °C to 90 °C, then cools to 68 °C.
+The script creates a vehicle run and sends eight timestamped samples of
+`velocity` in m/s, `temperature` in °C and `cooling_enabled`. The motor heats
+from 65 °C to 90 °C and cools to 68 °C.
 
-Copy the printed asset name and run ID into the shell variables below. The
-optional `--asset-name` argument to `getting_started/main.py` sets the
-`sift_example` metadata field to `true` and preserves the other fields.
+Save the printed run ID for the remaining examples.
 
 ```sh
-ASSET_NAME='paste the asset name here'
 RUN_ID='paste the run ID here'
-python examples/getting_started/main.py --asset-name "$ASSET_NAME"
 ```
 
 New runs may take a moment to become queryable.
@@ -110,6 +106,23 @@ files with distinct channel names.
 ```sh
 python examples/ingestion/stream_csv.py
 python examples/ingestion/stream_csv.py examples/ingestion/vehicle.csv
+```
+
+## Update asset metadata (optional)
+
+Use the asset name printed by `stream.py`. An update replaces the entire
+metadata map, so merge the new field with the existing ones.
+
+```python
+from dotenv import load_dotenv
+from sift_client import SiftClient
+from sift_client.sift_types import AssetUpdate
+
+load_dotenv("examples/.env")
+client = SiftClient()
+asset = client.assets.get(name="paste the asset name here")
+metadata = {**asset.metadata, "sift_example": True}
+client.assets.update(asset, AssetUpdate(metadata=metadata))
 ```
 
 ## More examples

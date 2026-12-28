@@ -77,17 +77,6 @@ def test_csv_aligns_sparse_samples(example, stream, single):
         assert [value.name for value in flows[3].channel_values] == ["voltage"]
 
 
-def test_getting_started_preserves_metadata(example, mock_client):
-    mock_client.ping = MagicMock()
-    example("getting_started/main.py")
-    mock_client.ping.ping.assert_called_once()
-    mock_client.assets.update.assert_not_called()
-    mock_client.assets.get.return_value.metadata = {"keep": "value"}
-    example("getting_started/main.py", "--asset-name", "demo")
-    _, update = mock_client.assets.update.call_args.args
-    assert update.metadata == {"keep": "value", "sift_example": True}
-
-
 def test_mixed_channel_read(example, mock_client):
     velocity = Channel.model_construct(name="velocity", asset_id="asset")
     temperature = Channel.model_construct(name="temperature", asset_id="asset")
