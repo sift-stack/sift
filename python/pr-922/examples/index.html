@@ -625,10 +625,21 @@ You're not viewing the latest version.
 </li>
       
         <li class="md-nav__item">
-  <a href="#work-with-a-run" class="md-nav__link">
+  <a href="#choose-an-example" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Work with a run
+        Choose an example
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#next-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Next steps
       
     </span>
   </a>
@@ -772,34 +783,6 @@ You're not viewing the latest version.
     
   
     Import files
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="ingestion/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Advanced streaming
   
 
     
@@ -1218,10 +1201,21 @@ You're not viewing the latest version.
 </li>
       
         <li class="md-nav__item">
-  <a href="#work-with-a-run" class="md-nav__link">
+  <a href="#choose-an-example" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Work with a run
+        Choose an example
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#next-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Next steps
       
     </span>
   </a>
@@ -1252,65 +1246,54 @@ You're not viewing the latest version.
 
 
 <h1 id="python-examples">Python examples<a class="headerlink" href="#python-examples" title="Permanent link">&para;</a></h1>
-<p><a href="stream/">Stream a short vehicle run</a> and reuse its ID to explore the SDK.
-You can also use an existing run with the channels listed on each page.</p>
+<p>Each example shows one <code>sift_client</code> task. The pages include the full Python
+scripts, which also run in CI with a mocked client.</p>
 <h2 id="setup">Setup<a class="headerlink" href="#setup" title="Permanent link">&para;</a></h2>
 <p>Install the SDK with the streaming and file import extras.</p>
 <div class="language-sh highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>--upgrade<span class="w"> </span><span class="s1">&#39;sift-stack-py[sift-stream,file-imports]&#39;</span>
 </span></code></pre></div>
-<p>Use a <a href="../guides/credentials/">CLI profile or environment variables</a> for a
-test organization. These examples can create assets, runs, calculations,
-rules and reports. To check your connection first, try <code>client.ping.ping()</code>
-in the <a href="basic/">client tour</a>.</p>
-<p>Each page includes the full script. For the scripts and sample files together,
-download the source archive for the matching <code>python/vX.Y.Z</code> tag from
+<p><code>SiftClient()</code> reads credentials from your <a href="../guides/credentials/">CLI profile or environment variables</a>.
+The examples can create assets, runs, calculated channels, rules, templates
+and reports in your organization.</p>
+<p>Download the source archive for your <code>python/vX.Y.Z</code> tag from
 <a href="https://github.com/sift-stack/sift/releases?q=python%2F">GitHub releases</a>.
-Edit the constants at the top of each script, then run it from the
-archive's <code>python/</code> directory.</p>
-<h2 id="work-with-a-run">Work with a run<a class="headerlink" href="#work-with-a-run" title="Permanent link">&para;</a></h2>
+Edit the constants at the top of the script. From the archive's <code>python/</code>
+directory, run <code>python</code> followed by the path shown above the code.
+This command streams sample telemetry.</p>
+<div class="language-sh highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>python<span class="w"> </span>examples/ingestion/stream.py
+</span></code></pre></div>
+<h2 id="choose-an-example">Choose an example<a class="headerlink" href="#choose-an-example" title="Permanent link">&para;</a></h2>
+<p>The <a href="basic/">client tour</a> introduces assets, runs and channels in a notebook.
+For tasks that need a run, use one with the channels listed on the page
+or send sample data to create one.</p>
 <table>
 <thead>
 <tr>
 <th>Task</th>
-<th>What you'll see</th>
+<th>Examples</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><a href="stream/">Stream telemetry</a></td>
-<td>Eight samples and a new run ID</td>
+<td>Send data</td>
+<td><a href="stream/">Stream telemetry</a> or <a href="import_files/">import files</a></td>
 </tr>
 <tr>
-<td><a href="import_files/">Import files</a></td>
-<td>CSV, HDF5, MCAP, Parquet, TDMS and ULog samples</td>
+<td>Work with channels</td>
+<td><a href="read_channels/">Read channels</a> or <a href="calculated_channels/">save a calculated channel</a></td>
 </tr>
 <tr>
-<td><a href="ingestion/">Advanced streaming</a></td>
-<td>Dynamic flows, buffering and streaming backups</td>
-</tr>
-<tr>
-<td><a href="read_channels/">Read channels</a></td>
-<td>Recorded values and an inline Fahrenheit calculation</td>
-</tr>
-<tr>
-<td><a href="calculated_channels/">Save a calculated channel</a></td>
-<td>Velocity converted from m/s to km/h</td>
-</tr>
-<tr>
-<td><a href="preview_rules/">Preview a rule</a></td>
-<td>Predicted annotations without saving a rule</td>
-</tr>
-<tr>
-<td><a href="evaluate_rules/">Evaluate rules</a></td>
-<td>A report with standard and external rules</td>
-</tr>
-<tr>
-<td><a href="report_templates/">Use a report template</a></td>
-<td>A reusable temperature check</td>
+<td>Rules and reports</td>
+<td><a href="preview_rules/">Preview a rule</a>, <a href="evaluate_rules/">evaluate rules</a> or <a href="report_templates/">use a report template</a></td>
 </tr>
 </tbody>
 </table>
-<p>For test results, see the <a href="../guides/pytest_plugin/quickstart/">pytest plugin quickstart</a>.</p>
+<h2 id="next-steps">Next steps<a class="headerlink" href="#next-steps" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Browse the <a class="autorefs autorefs-internal" title="            sift_client" href="../reference/sift_client/#sift_client">Sift Client API</a> for resources and types.</li>
+<li>See the <a href="../guides/">guides</a> for configuration or the
+  <a href="../guides/pytest_plugin/quickstart/">pytest plugin quickstart</a> to record test results.</li>
+</ul>
 
 
 
