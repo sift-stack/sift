@@ -1,10 +1,10 @@
 # Save a calculated channel
 
-Set `RUN_ID` to the ID of the [sample run](stream.md) or a run with a
-`velocity` channel in m/s.
+Set `RUN_ID` in the script to the ID of the [sample run](stream.md) or
+a run with one `velocity` channel in m/s.
 
 ```sh
-python examples/channels/calculated.py --run-id "$RUN_ID"
+python examples/channels/calculated.py
 ```
 
 The script saves a new calculation for the asset that recorded `velocity`,

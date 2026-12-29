@@ -1,10 +1,10 @@
 # Evaluate rules in a report
 
-Set `RUN_ID` to the ID of the [sample run](stream.md) or a run with one
-asset, `temperature` in °C and `velocity` in m/s.
+Set `RUN_ID` in the script to the ID of the [sample run](stream.md) or
+a single-asset run with `temperature` in °C and `velocity` in m/s.
 
 ```sh
-python examples/reports/evaluate.py --run-id "$RUN_ID"
+python examples/reports/evaluate.py
 ```
 
 The script saves two rules and evaluates them in one report.
