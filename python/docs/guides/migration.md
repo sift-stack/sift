@@ -157,8 +157,8 @@ Use `StreamingMode.LIVE_WITH_BACKUPS` to save them to disk for replay.
 If you streamed CSV rows with `IngestionService`, pass the file paths to
 `client.data_import.import_from_path()` in one call to import them into a
 single run. For elapsed seconds, use `TimeFormat.RELATIVE_SECONDS` with the
-same `relative_start_time` for each file. See `data_import/csv/multiple_files.py`
-in the [Python examples](../examples/index.md).
+same `relative_start_time` for each file. See the
+[multi-file CSV example](../examples/import_csv.md#import-two-files-into-one-run).
 
 ## Download channel data
 
@@ -225,9 +225,9 @@ rule = client.rules.update(rule, RuleUpdate(description="Review intervals above 
 ```
 
 **Create or reuse a rule** — Choose a stable key for a new rule, such as
-`f"high-temperature-{asset_id}"`. This function returns the saved rule unchanged
-on subsequent runs. Resolve `asset_names` and `tag_names` to `asset_ids` and
-`asset_tag_ids`, including the telemetry asset.
+`f"high-temperature-{asset_id}"`. This function reuses active rules and stops
+if an archived rule already owns the key. Resolve `asset_names` and `tag_names`
+to `asset_ids` and `asset_tag_ids`, including the telemetry asset.
 
 ```python
 from sift_client.sift_types import ChannelReference, RuleAction, RuleAnnotationType, RuleCreate
@@ -335,21 +335,24 @@ separately.
 
 `sift_client` cannot import ROS bags directly. If you use `RosbagsUploadService`,
 record or convert the data to MCAP with `ros2msg` schemas and `cdr` messages.
-Install the `mcap` extra for your version of `sift-stack-py`. This uploads
-`recording.mcap` and waits for the import job.
+Install the `mcap` extra for your version of `sift-stack-py`. Check the
+import status after the job finishes, as shown in the [MCAP example](../examples/import_mcap.md).
 
 ```python
+from sift_client.sift_types.data_import import DataImportStatus
+
 job = client.data_import.import_from_path("recording.mcap", asset="vehicle")
 job.wait_until_complete()
+result = job.get_data_import()
+if result.status != DataImportStatus.SUCCEEDED:
+    raise RuntimeError(result.error_message or f"Import ended with {result.status.name}")
 ```
-
-The [MCAP example](https://github.com/sift-stack/sift/tree/python/v0.29.0/python/examples/data_import/mcap)
-includes a sample file. Its script also needs `python-dotenv` and `ASSET_NAME`.
 
 ## Runnable examples
 
-Follow `python/examples/README.md` to run the [Python examples](../examples/index.md)
-in a test organization. Start with `ingestion/stream.py` and pass its run ID to
-`channels/read.py` and `rules/preview.py`. Expect a peak of 90 °C and one
-predicted annotation above 80 °C. The report scripts `reports/evaluate.py` and
-`reports/templates.py` share a key per asset so reruns update the same rule.
+[Set up the v0.30 examples](../examples/index.md#setup) in a test organization.
+[Stream a sample run](../examples/stream.md), then use its ID to
+[read channels](../examples/read_channels.md) and [preview a rule](../examples/preview_rules.md).
+Expect a peak of 90 °C and one predicted annotation above 80 °C.
+The [report](../examples/evaluate_rules.md) and [template](../examples/report_templates.md)
+examples share a key per asset so reruns update the same temperature rule.
