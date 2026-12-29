@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from sift_client import SiftClient
 from sift_client.sift_types.data_import import (
+    DataImportStatus,
     ParquetMultiChannelConfig,
     ParquetSingleChannelPerRowImportConfig,
     ParquetTimeColumn,
@@ -38,4 +39,8 @@ if __name__ == "__main__":
     )
 
     import_job.wait_until_complete()
+    result = import_job.get_data_import()
+    if result.status != DataImportStatus.SUCCEEDED:
+        raise RuntimeError(result.error_message or f"Import ended with {result.status.name}")
+
     print(f"Asset name: {asset_name}")

@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from sift_client import SiftClient
-from sift_client.sift_types.data_import import DataTypeKey
+from sift_client.sift_types.data_import import DataImportStatus, DataTypeKey
 
 if __name__ == "__main__":
     client = SiftClient()
@@ -29,6 +29,10 @@ if __name__ == "__main__":
     )
 
     import_job.wait_until_complete()
+    result = import_job.get_data_import()
+    if result.status != DataImportStatus.SUCCEEDED:
+        raise RuntimeError(result.error_message or f"Import ended with {result.status.name}")
+
     print(f"Asset name: {asset_name}")
 
     # If auto-detect doesn't quite match your file, inspect the config and patch
@@ -49,9 +53,5 @@ if __name__ == "__main__":
     # # Example: drop a channel from the import
     # config.data = [d for d in config.data if d.name != "sensor_0"]
     #
-    # import_job = client.data_import.import_from_path(
-    #     path,
-    #     asset=asset_name,
-    #     config=config,
-    # )
-    # import_job.wait_until_complete()
+    # Replace the import_from_path() call above with this one.
+    # import_job = client.data_import.import_from_path(path, asset=asset_name, config=config)

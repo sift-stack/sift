@@ -198,7 +198,8 @@ def test_import_examples_reference_bundled_files(
     if asset_name:
         monkeypatch.setenv("ASSET_NAME", asset_name)
     upload = mock_client.data_import.import_from_path
-    upload.return_value = create_autospec(Job, instance=True)
+    job = upload.return_value = create_autospec(Job, instance=True)
+    job.get_data_import.return_value.status = DataImportStatus.SUCCEEDED
     example(script)
     path = Path(upload.call_args.args[0])
     assert path.parent == script.parent
@@ -212,4 +213,24 @@ def test_import_examples_reference_bundled_files(
         assert asset == asset_name
     else:
         assert asset.startswith("example-")
-    upload.return_value.wait_until_complete.assert_called_once()
+    job.wait_until_complete.assert_called_once()
+    job.get_data_import.assert_called_once()
+
+
+@pytest.mark.parametrize("script", sorted(EXAMPLES.glob("data_import/**/*.py")))
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [("Invalid timestamp", "Invalid timestamp"), (None, "Import ended with FAILED")],
+)
+def test_import_examples_raise_on_failure(example, mock_client, script, message, expected, capsys):
+    upload = mock_client.data_import.import_from_path
+    job = upload.return_value = create_autospec(Job, instance=True)
+    result = job.get_data_import.return_value
+    result.status = DataImportStatus.FAILED
+    result.error_message = message
+
+    with pytest.raises(RuntimeError, match=expected):
+        example(script)
+
+    job.wait_until_complete.assert_called_once()
+    assert "Asset name:" not in capsys.readouterr().out
