@@ -63,7 +63,7 @@ In async code, use `await client.async_.ping.ping()`.
 | `sift_py.asset` | `client.assets`. Replace `delete_asset(asset_id)` with `client.assets.archive(asset_id)`. |
 | `sift_py.calculated_channels` | `client.calculated_channels` |
 | `sift_py.data` | [`client.channels.get_data()`](#download-channel-data) for pandas or `client.data_export.export()` for files |
-| `sift_py.data_import` | [`client.data_import.import_from_path()`](#import-csv-files). For [ROS bags](#ros-bags), use MCAP. |
+| `sift_py.data_import` | [`client.data_import.import_from_path()`](../examples/import_files.md) for [CSV](#import-csv-files) and other formats. For [ROS bags](#ros-bags), use MCAP. |
 | `sift_py.error` | `sift_client.errors` for warnings and credential errors. There is no shared `SiftError` base class. |
 | `sift_py.file_attachment` | `client.file_attachments` |
 | `sift_py.grpc` | [`client.grpc_client.get_stub()`](#call-a-grpc-method) |
@@ -158,7 +158,7 @@ If you streamed CSV rows with `IngestionService`, pass the file paths to
 `client.data_import.import_from_path()` in one call to import them into a
 single run. For elapsed seconds, use `TimeFormat.RELATIVE_SECONDS` with the
 same `relative_start_time` for each file. See the
-[multi-file CSV example](../examples/import_csv.md#import-two-files-into-one-run).
+[multi-file CSV example](../examples/import_files.md#import-two-files-into-one-run).
 
 ## Download channel data
 
@@ -280,14 +280,22 @@ if report.wait_until_done(timeout=120):
     print(report.get_results().summaries)
 ```
 
-**After** — Wait for the job to get the report. A timeout raises `TimeoutError`.
+**After** — Check the job and each rule before using the results. A timeout
+raises `TimeoutError`.
 
 ```python
+from sift_client.sift_types import ReportRuleStatus
+
 job = client.reports.create_from_rules(name="Vehicle checks", run=run_id, rules=[rule_id])
 if job is None:
     raise RuntimeError("No report was created.")
 report = client.reports.wait_until_complete(job=job, timeout_secs=120)
-print(report.summaries)
+if not job.is_finished:
+    raise RuntimeError(f"Report job ended with status {job.job_status.name}.")
+for summary in report.summaries:
+    if summary.status != ReportRuleStatus.FINISHED:
+        raise RuntimeError(f"Rule {summary.rule_id} ended with status {summary.status.name}.")
+    print(summary)
 ```
 
 For `evaluate_against_assets()` without a run, use the `EvaluateRules` RPC.
@@ -336,7 +344,7 @@ separately.
 `sift_client` cannot import ROS bags directly. If you use `RosbagsUploadService`,
 record or convert the data to MCAP with `ros2msg` schemas and `cdr` messages.
 Install the `mcap` extra for your version of `sift-stack-py`. Check the
-import status after the job finishes, as shown in the [MCAP example](../examples/import_mcap.md).
+import status after the job finishes, as shown in the [MCAP example](../examples/import_files.md#mcap).
 
 ```python
 from sift_client.sift_types.data_import import DataImportStatus
@@ -351,8 +359,12 @@ if result.status != DataImportStatus.SUCCEEDED:
 ## Runnable examples
 
 [Set up the examples](../examples/index.md#setup) in a test organization.
-[Stream a sample run](../examples/stream.md), then use its ID to
-[read channels](../examples/read_channels.md) and [preview a rule](../examples/preview_rules.md).
-Expect a peak of 90 °C and one predicted annotation above 80 °C.
-The [report](../examples/evaluate_rules.md) and [template](../examples/report_templates.md)
-examples share a key per asset so reruns update the same temperature rule.
+Edit the constants at the top of each script before running it.
+
+1. [Stream a sample run](../examples/stream.md). Set `ASSET_NAME` to choose
+   an asset, then copy the printed run ID into `RUN_ID` in the following scripts.
+2. [Read channels](../examples/read_channels.md) and [preview a rule](../examples/preview_rules.md).
+   Expect a peak of 90 °C and one predicted annotation above 80 °C.
+3. [Evaluate rules](../examples/evaluate_rules.md). Copy the printed temperature
+   `Rule ID` into `RULE_ID` in the [template example](../examples/report_templates.md).
+   Use the same `RUN_ID`.
