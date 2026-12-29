@@ -1325,9 +1325,9 @@ You're not viewing the latest version.
 while you migrate. See the <a href="https://sift-stack.github.io/sift/python/v0.29.0/reference/sift_py/">v0.29.0 API reference</a>
 for the legacy client.</p>
 <h2 id="migration-checklist">Migration checklist<a class="headerlink" href="#migration-checklist" title="Permanent link">&para;</a></h2>
-<p>To compare the <strong>before</strong> and <strong>after</strong> snippets, install v0.29.0 in a test
-environment. If you only need the <strong>after</strong> snippets, stay on v0.30. Keep
-any extras you use, such as <code>sift-stack-py[sift-stream]</code>, when changing versions.</p>
+<p>Run the <strong>after</strong> snippets with the current SDK. To run the <strong>before</strong> snippets,
+install v0.29.0 in a separate test environment. Keep any extras you use,
+such as <code>sift-stack-py[sift-stream]</code>, when changing versions.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">&quot;sift-stack-py==0.29.0&quot;</span>
 </span></code></pre></div>
 <ol>
@@ -1350,7 +1350,7 @@ any extras you use, such as <code>sift-stack-py[sift-stream]</code>, when changi
 </li>
 </ol>
 <p>If you're using a coding agent, give it this guide and the files to migrate.</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>Migrate the selected files from sift_py to sift_client for v0.30. Preserve
+<div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>Migrate the selected files from sift_py to sift_client. Preserve
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>IDs, client keys, units and rule settings. Run offline tests only. Report
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>remaining sift_py imports, missing inputs and checks that require live data.
 </span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>Keep any temporary &lt;0.30 pin until those checks pass.
@@ -1424,7 +1424,7 @@ The ping checks your connection without writing data.</p>
 </tr>
 <tr>
 <td><code>sift_py.rule_evaluation</code></td>
-<td><a href="#evaluate-rules-on-a-run"><code>client.reports.create_from_rules()</code></a> or <code>client.rules.preview()</code> in v0.30</td>
+<td><a href="#evaluate-rules-on-a-run"><code>client.reports.create_from_rules()</code></a> or <code>client.rules.preview()</code></td>
 </tr>
 <tr>
 <td><code>sift_py.tag</code> (internal helpers)</td>
@@ -1539,7 +1539,7 @@ groups results by channel name.</p>
 </span></code></pre></div>
 <p>Pass UTC datetimes for <code>start</code> (inclusive) and <code>end</code> (exclusive). If you used
 <code>sample_ms</code>, resample the full-resolution DataFrame or use the <a href="#call-a-grpc-method">raw gRPC API</a>.
-In v0.30, <code>get_data()</code> also accepts calculated channels alongside recorded channels.</p>
+<code>get_data()</code> accepts both recorded and calculated channels.</p>
 <h2 id="migrate-telemetry-rules">Migrate telemetry rules<a class="headerlink" href="#migrate-telemetry-rules" title="Permanent link">&para;</a></h2>
 <p><code>IngestionService</code> used to save <code>TelemetryConfig.rules</code> and attach the telemetry
 asset automatically. With <code>sift_client</code>, manage rules separately from streaming.</p>
@@ -1590,7 +1590,7 @@ For external rules, set <code>is_external=True</code> and omit <code>client_key<
 <h2 id="evaluate-rules-on-a-run">Evaluate rules on a run<a class="headerlink" href="#evaluate-rules-on-a-run" title="Permanent link">&para;</a></h2>
 <p>Use the same <code>run_id</code> and saved <code>rule_id</code> for both versions. The examples
 below create reports and can create annotations. To preview annotations
-without writing anything in v0.30, use <code>client.rules.preview(run=run_id, rules=[rule_id])</code>.</p>
+without saving them, use <code>client.rules.preview(run=run_id, rules=[rule_id])</code>.</p>
 <p><strong>Before</strong></p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">sift_py.rule.service</span><span class="w"> </span><span class="kn">import</span> <span class="n">RuleIdentifier</span>
 </span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">sift_py.rule_evaluation.service</span><span class="w"> </span><span class="kn">import</span> <span class="n">RuleEvaluationService</span>
@@ -1652,7 +1652,7 @@ import status after the job finishes, as shown in the <a href="../../examples/im
 </span><span id="__span-16-7"><a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a>    <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">error_message</span> <span class="ow">or</span> <span class="sa">f</span><span class="s2">&quot;Import ended with </span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">status</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
 </span></code></pre></div>
 <h2 id="runnable-examples">Runnable examples<a class="headerlink" href="#runnable-examples" title="Permanent link">&para;</a></h2>
-<p><a href="../../examples/#setup">Set up the v0.30 examples</a> in a test organization.
+<p><a href="../../examples/#setup">Set up the examples</a> in a test organization.
 <a href="../../examples/stream/">Stream a sample run</a>, then use its ID to
 <a href="../../examples/read_channels/">read channels</a> and <a href="../../examples/preview_rules/">preview a rule</a>.
 Expect a peak of 90 °C and one predicted annotation above 80 °C.
