@@ -12,7 +12,9 @@ client = SiftClient()
 path = Path(__file__).with_name("sample_data.mcap")
 
 config = client.data_import.detect_config(path)
-assert isinstance(config, McapImportConfig)
+if not isinstance(config, McapImportConfig):
+    raise TypeError(f"Expected McapImportConfig, got {type(config).__name__}")
+
 config.data = [channel for channel in config.data if channel.topic == TOPIC]
 # An empty selection would import every topic.
 if not config.data:
