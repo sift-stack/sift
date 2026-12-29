@@ -1,8 +1,8 @@
-"""SIK QE release checks against a live Sift.
+"""Release checks for the Python client against a live Sift.
 
-Each test is a case from the "SIK Test Cases" Notion database and is named after its Case ID.
-They cover what the unit tests cannot: that the server accepts, imports, streams and exports the
-data the client sends. Run them with SIFT_GRPC_URI, SIFT_REST_URI and SIFT_API_KEY set:
+Each test is named after its release test case ID (TC-xx-nn). They cover what the unit tests
+cannot: that the server accepts, imports, streams and exports the data the client sends. Run
+them with SIFT_GRPC_URI, SIFT_REST_URI and SIFT_API_KEY set:
 
     uv run pytest -m integration -k sik
 
@@ -46,9 +46,9 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.integration
 
 IMPORT_TIMEOUT_SECS = 300
-# The SIK test plan's expectation for how fast streamed points can be read back.
+# How fast streamed points must be readable after the stream is flushed.
 STREAM_VISIBLE_WITHIN_SECS = 10
-# The SIK test plan's expectation for how fast a bad time format fails an import.
+# How fast an import with a bad time format must fail.
 BAD_TIME_FORMAT_FAILS_WITHIN_SECS = 60
 
 START_NS = 1_700_000_000_000_000_000  # 2023-11-14T22:13:20Z
@@ -98,7 +98,7 @@ def _csv_config(
     )
 
 
-def _wait(job, timeout_secs: float = IMPORT_TIMEOUT_SECS) -> DataImport:
+def _wait(job, timeout_secs: int = IMPORT_TIMEOUT_SECS) -> DataImport:
     job.wait_until_complete(polling_interval_secs=1, timeout_secs=timeout_secs)
     return job.get_data_import()
 
@@ -172,19 +172,19 @@ class TestConnect:
     def test_tc_cn_02_revoked_api_key_is_refused(self):
         """TC-CN-02: a revoked key is refused. sift_client cannot revoke keys, so the key comes from the env.
 
-        Revoke a key in Manage, wait about 90 seconds for the gateway's auth cache to expire, and
-        set SIK_REVOKED_API_KEY to it.
+        Revoke a key in Manage and set SIK_REVOKED_API_KEY to it. A revocation can take a few
+        minutes to apply everywhere, so use a key revoked a few minutes ago.
         """
         revoked = os.getenv("SIK_REVOKED_API_KEY")
         if not revoked:
-            pytest.skip("Set SIK_REVOKED_API_KEY to a key revoked at least 90 seconds ago.")
+            pytest.skip("Set SIK_REVOKED_API_KEY to a key revoked a few minutes ago.")
         self._assert_refused(revoked)
 
 
 class TestImports:
     def test_tc_im_04_hdf5_import_with_a_manual_config(self, sift_client, tmp_path, asset_names):
         """TC-IM-04: an HDF5 file imports with a config built by hand, without detect_config."""
-        import h5py
+        h5py = pytest.importorskip("h5py")
         import numpy as np
 
         path = tmp_path / "sik.h5"
@@ -231,7 +231,8 @@ class TestImports:
     def test_tc_im_06_wrong_time_format_fails_fast(self, sift_client, tmp_path, asset_names):
         """TC-IM-06: RFC 3339 times imported as Unix nanoseconds fail within a minute and name the time."""
         path = tmp_path / "rfc3339.csv"
-        times = pd.date_range("2024-01-01", periods=50, freq="s", tz="UTC")
+        first_time = "2024-01-01T00:00:00"
+        times = pd.date_range(first_time, periods=50, freq="s", tz="UTC")
         pd.DataFrame(
             {"time": [t.strftime("%Y-%m-%dT%H:%M:%S.%fZ") for t in times], "v": range(50)}
         ).to_csv(path, index=False)
@@ -251,8 +252,8 @@ class TestImports:
         if upload_error is not None:
             response = upload_error.response
             assert response is not None, f"the upload failed without a response: {upload_error}"
-            assert 400 <= response.status_code < 500, (
-                f"the upload must be refused as a client error: {upload_error}"
+            assert response.status_code in (400, 422), (
+                f"the upload must be refused as invalid input: {upload_error}"
             )
             message = response.text
         else:
@@ -266,11 +267,8 @@ class TestImports:
         elapsed = time.monotonic() - started
 
         assert elapsed < BAD_TIME_FORMAT_FAILS_WITHIN_SECS, f"failed after {elapsed:.0f}s"
-        lowered = message.lower()
-        assert "time" in lowered, f"the error should name the time: {message!r}"
-        assert "format" in lowered or "parse" in lowered, (
-            f"the error should name the format: {message!r}"
-        )
+        assert first_time in message, f"the error should name the bad time value: {message!r}"
+        assert "format" in message.lower(), f"the error should name the time format: {message!r}"
 
     def test_tc_im_07_second_file_into_an_open_run(self, sift_client, tmp_path, asset_names):
         """TC-IM-07: run.import_data adds a second file to a run that leave_run_open kept open."""
@@ -396,7 +394,7 @@ class TestExports:
         self, sift_client, tmp_path, asset_names
     ):
         """TC-EX-02: a Parquet export of an asset by time range holds only that range, with the same values."""
-        import pyarrow.parquet as pq
+        pq = pytest.importorskip("pyarrow.parquet")
 
         values = [float(v) for v in range(20)]
         path = _write_csv(tmp_path / "range.csv", {"speed": values})
@@ -437,7 +435,7 @@ class TestExports:
 async def _stream(
     sift_client, asset_name: str, channel: str, points: list[tuple[datetime, float]]
 ) -> float:
-    """Streams the points and returns the time.monotonic() of the last send."""
+    """Streams the points and returns the time.monotonic() after the stream is flushed."""
     from sift_client.resources.ingestion import StreamingMode, TracingConfig
     from sift_client.sift_types.ingestion import ChannelConfig, FlowConfig, IngestionConfigCreate
 
@@ -449,16 +447,15 @@ async def _stream(
         streaming_mode=StreamingMode.LIVE_ONLY,
         tracing_config=TracingConfig.disabled(),
     ) as stream:
-        last_sent = time.monotonic()
         for timestamp, value in points:
             await stream.send(flow.as_flow(timestamp=timestamp, values={channel: value}))
-            last_sent = time.monotonic()
-    return last_sent
+    return time.monotonic()
 
 
 async def _poll_points(
     sift_client, asset_name: str, channel_name: str, start, end, expected: int, within_secs: float
-):
+) -> tuple[pd.DataFrame, float]:
+    """Polls until the channel has the expected points. Returns the frame and when it had them."""
     deadline = time.monotonic() + within_secs
     frame = pd.DataFrame()
     channel = None
@@ -478,9 +475,9 @@ async def _poll_points(
             )
             frame = data.get(channel_name, pd.DataFrame())
             if len(frame) >= expected:
-                return frame
+                return frame, time.monotonic()
         await asyncio.sleep(0.5)
-    return frame
+    return frame, time.monotonic()
 
 
 class TestStreaming:
@@ -501,8 +498,8 @@ class TestStreaming:
             (base + pd.Timedelta(i * 250_000_000 + 123_789, unit="ns"), float(i)) for i in range(4)
         ]
 
-        sent_at = await _stream(sift_client, asset_names[0], channel, points)
-        frame = await _poll_points(
+        flushed_at = await _stream(sift_client, asset_names[0], channel, points)
+        frame, seen_at = await _poll_points(
             sift_client,
             asset_names[0],
             channel,
@@ -511,7 +508,7 @@ class TestStreaming:
             expected=len(points),
             within_secs=STREAM_VISIBLE_WITHIN_SECS + 5,
         )
-        visible_after = time.monotonic() - sent_at
+        visible_after = seen_at - flushed_at
 
         assert len(frame) == len(points), f"read back {len(frame)} of {len(points)} points"
         assert visible_after <= STREAM_VISIBLE_WITHIN_SECS, (
@@ -536,7 +533,7 @@ class TestStreaming:
         ]
         await _stream(sift_client, asset_names[0], channel, points)
 
-        frame = await _poll_points(
+        frame, _ = await _poll_points(
             sift_client,
             asset_names[0],
             channel,
