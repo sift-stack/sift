@@ -915,7 +915,7 @@ You're not viewing the latest version.
   <span class="md-ellipsis">
     
   
-    Pytest Plugin
+    Pytest plugin
   
 
     
@@ -931,11 +931,39 @@ You're not viewing the latest version.
             <span class="md-nav__icon md-icon"></span>
             
   
-    Pytest Plugin
+    Pytest plugin
   
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pytest_plugin/quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -1388,7 +1416,7 @@ The ping checks your connection without writing data.</p>
 </tr>
 <tr>
 <td><code>sift_py.data_import</code></td>
-<td><a href="#import-csv-files"><code>client.data_import.import_from_path()</code></a>. For <a href="#ros-bags">ROS bags</a>, use MCAP.</td>
+<td><a href="../../examples/import_files/"><code>client.data_import.import_from_path()</code></a> for <a href="#import-csv-files">CSV</a> and other formats. For <a href="#ros-bags">ROS bags</a>, use MCAP.</td>
 </tr>
 <tr>
 <td><code>sift_py.error</code></td>
@@ -1507,7 +1535,7 @@ Use <code>StreamingMode.LIVE_WITH_BACKUPS</code> to save them to disk for replay
 <code>client.data_import.import_from_path()</code> in one call to import them into a
 single run. For elapsed seconds, use <code>TimeFormat.RELATIVE_SECONDS</code> with the
 same <code>relative_start_time</code> for each file. See the
-<a href="../../examples/import_csv/#import-two-files-into-one-run">multi-file CSV example</a>.</p>
+<a href="../../examples/import_files/#import-two-files-into-one-run">multi-file CSV example</a>.</p>
 <h2 id="download-channel-data">Download channel data<a class="headerlink" href="#download-channel-data" title="Permanent link">&para;</a></h2>
 <p>For a single-asset run, look up the channels by run ID and pass the channel
 objects to <code>get_data()</code>. It returns a pandas DataFrame per channel name,
@@ -1602,12 +1630,20 @@ without saving them, use <code>client.rules.preview(run=run_id, rules=[rule_id])
 </span><span id="__span-12-8"><a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a><span class="k">if</span> <span class="n">report</span><span class="o">.</span><span class="n">wait_until_done</span><span class="p">(</span><span class="n">timeout</span><span class="o">=</span><span class="mi">120</span><span class="p">):</span>
 </span><span id="__span-12-9"><a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">report</span><span class="o">.</span><span class="n">get_results</span><span class="p">()</span><span class="o">.</span><span class="n">summaries</span><span class="p">)</span>
 </span></code></pre></div>
-<p><strong>After</strong> — Wait for the job to get the report. A timeout raises <code>TimeoutError</code>.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="n">job</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">reports</span><span class="o">.</span><span class="n">create_from_rules</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">&quot;Vehicle checks&quot;</span><span class="p">,</span> <span class="n">run</span><span class="o">=</span><span class="n">run_id</span><span class="p">,</span> <span class="n">rules</span><span class="o">=</span><span class="p">[</span><span class="n">rule_id</span><span class="p">])</span>
-</span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="k">if</span> <span class="n">job</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>    <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">&quot;No report was created.&quot;</span><span class="p">)</span>
-</span><span id="__span-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="n">report</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">reports</span><span class="o">.</span><span class="n">wait_until_complete</span><span class="p">(</span><span class="n">job</span><span class="o">=</span><span class="n">job</span><span class="p">,</span> <span class="n">timeout_secs</span><span class="o">=</span><span class="mi">120</span><span class="p">)</span>
-</span><span id="__span-13-5"><a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="nb">print</span><span class="p">(</span><span class="n">report</span><span class="o">.</span><span class="n">summaries</span><span class="p">)</span>
+<p><strong>After</strong> — Check the job and each rule before using the results. A timeout
+raises <code>TimeoutError</code>.</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">sift_client.sift_types</span><span class="w"> </span><span class="kn">import</span> <span class="n">ReportRuleStatus</span>
+</span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>
+</span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="n">job</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">reports</span><span class="o">.</span><span class="n">create_from_rules</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">&quot;Vehicle checks&quot;</span><span class="p">,</span> <span class="n">run</span><span class="o">=</span><span class="n">run_id</span><span class="p">,</span> <span class="n">rules</span><span class="o">=</span><span class="p">[</span><span class="n">rule_id</span><span class="p">])</span>
+</span><span id="__span-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="k">if</span> <span class="n">job</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="__span-13-5"><a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a>    <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">&quot;No report was created.&quot;</span><span class="p">)</span>
+</span><span id="__span-13-6"><a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a><span class="n">report</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">reports</span><span class="o">.</span><span class="n">wait_until_complete</span><span class="p">(</span><span class="n">job</span><span class="o">=</span><span class="n">job</span><span class="p">,</span> <span class="n">timeout_secs</span><span class="o">=</span><span class="mi">120</span><span class="p">)</span>
+</span><span id="__span-13-7"><a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a><span class="k">if</span> <span class="ow">not</span> <span class="n">job</span><span class="o">.</span><span class="n">is_finished</span><span class="p">:</span>
+</span><span id="__span-13-8"><a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a>    <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Report job ended with status </span><span class="si">{</span><span class="n">job</span><span class="o">.</span><span class="n">job_status</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span>
+</span><span id="__span-13-9"><a id="__codelineno-13-9" name="__codelineno-13-9" href="#__codelineno-13-9"></a><span class="k">for</span> <span class="n">summary</span> <span class="ow">in</span> <span class="n">report</span><span class="o">.</span><span class="n">summaries</span><span class="p">:</span>
+</span><span id="__span-13-10"><a id="__codelineno-13-10" name="__codelineno-13-10" href="#__codelineno-13-10"></a>    <span class="k">if</span> <span class="n">summary</span><span class="o">.</span><span class="n">status</span> <span class="o">!=</span> <span class="n">ReportRuleStatus</span><span class="o">.</span><span class="n">FINISHED</span><span class="p">:</span>
+</span><span id="__span-13-11"><a id="__codelineno-13-11" name="__codelineno-13-11" href="#__codelineno-13-11"></a>        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Rule </span><span class="si">{</span><span class="n">summary</span><span class="o">.</span><span class="n">rule_id</span><span class="si">}</span><span class="s2"> ended with status </span><span class="si">{</span><span class="n">summary</span><span class="o">.</span><span class="n">status</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span>
+</span><span id="__span-13-12"><a id="__codelineno-13-12" name="__codelineno-13-12" href="#__codelineno-13-12"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">summary</span><span class="p">)</span>
 </span></code></pre></div>
 <p>For <code>evaluate_against_assets()</code> without a run, use the <code>EvaluateRules</code> RPC.</p>
 <h2 id="call-a-grpc-method">Call a gRPC method<a class="headerlink" href="#call-a-grpc-method" title="Permanent link">&para;</a></h2>
@@ -1642,7 +1678,7 @@ separately.</p>
 <p><code>sift_client</code> cannot import ROS bags directly. If you use <code>RosbagsUploadService</code>,
 record or convert the data to MCAP with <code>ros2msg</code> schemas and <code>cdr</code> messages.
 Install the <code>mcap</code> extra for your version of <code>sift-stack-py</code>. Check the
-import status after the job finishes, as shown in the <a href="../../examples/import_mcap/">MCAP example</a>.</p>
+import status after the job finishes, as shown in the <a href="../../examples/import_files/#mcap">MCAP example</a>.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">sift_client.sift_types.data_import</span><span class="w"> </span><span class="kn">import</span> <span class="n">DataImportStatus</span>
 </span><span id="__span-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>
 </span><span id="__span-16-3"><a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="n">job</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">data_import</span><span class="o">.</span><span class="n">import_from_path</span><span class="p">(</span><span class="s2">&quot;recording.mcap&quot;</span><span class="p">,</span> <span class="n">asset</span><span class="o">=</span><span class="s2">&quot;vehicle&quot;</span><span class="p">)</span>
@@ -1653,11 +1689,16 @@ import status after the job finishes, as shown in the <a href="../../examples/im
 </span></code></pre></div>
 <h2 id="runnable-examples">Runnable examples<a class="headerlink" href="#runnable-examples" title="Permanent link">&para;</a></h2>
 <p><a href="../../examples/#setup">Set up the examples</a> in a test organization.
-<a href="../../examples/stream/">Stream a sample run</a>, then use its ID to
-<a href="../../examples/read_channels/">read channels</a> and <a href="../../examples/preview_rules/">preview a rule</a>.
-Expect a peak of 90 °C and one predicted annotation above 80 °C.
-The <a href="../../examples/evaluate_rules/">report</a> and <a href="../../examples/report_templates/">template</a>
-examples share a key per asset so reruns update the same temperature rule.</p>
+Edit the constants at the top of each script before running it.</p>
+<ol>
+<li><a href="../../examples/stream/">Stream a sample run</a>. Set <code>ASSET_NAME</code> to choose
+   an asset, then copy the printed run ID into <code>RUN_ID</code> in the following scripts.</li>
+<li><a href="../../examples/read_channels/">Read channels</a> and <a href="../../examples/preview_rules/">preview a rule</a>.
+   Expect a peak of 90 °C and one predicted annotation above 80 °C.</li>
+<li><a href="../../examples/evaluate_rules/">Evaluate rules</a>. Copy the printed temperature
+   <code>Rule ID</code> into <code>RULE_ID</code> in the <a href="../../examples/report_templates/">template example</a>.
+   Use the same <code>RUN_ID</code>.</li>
+</ol>
 
 
 

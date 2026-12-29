@@ -11,10 +11,10 @@
         <link rel="canonical" href="https://sift-stack.github.io/sift/python/pr-922/examples/ingestion/">
       
       
-        <link rel="prev" href="../basic/">
+        <link rel="prev" href="../import_files/">
       
       
-        <link rel="next" href="../../guides/">
+        <link rel="next" href="../read_channels/">
       
       
         
@@ -25,7 +25,7 @@
     
     
       
-        <title>Sift Client Ingestion - Sift | Python Client Library</title>
+        <title>Advanced streaming - Sift | Python Client Library</title>
       
     
     
@@ -130,7 +130,7 @@ You're not viewing the latest version.
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Sift Client Ingestion
+              Advanced streaming
             
           </span>
         </div>
@@ -579,546 +579,15 @@ You're not viewing the latest version.
   
   
   
-    
-    
-    
-    
-      
-      
-        
-          
-          
-        
-      
-    
-    
-      
-    
-    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
-      
-        
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
-        
-          
-          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="">
-            
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Telemetry and channels
-  
-
-    
-  </span>
-  
-  
-
-            <span class="md-nav__icon md-icon"></span>
-          </label>
-        
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_2">
-            <span class="md-nav__icon md-icon"></span>
-            
-  
-    Telemetry and channels
-  
-
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
     <li class="md-nav__item">
-      <a href="../stream/" class="md-nav__link">
+      <a href="../basic/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Stream telemetry
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../read_channels/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Read channels
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../calculated_channels/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Save a calculated channel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-          </ul>
-        </nav>
-      
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    
-    
-    
-    
-      
-      
-        
-          
-          
-        
-      
-    
-    
-      
-    
-    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
-      
-        
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
-        
-          
-          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="">
-            
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Rules and reports
-  
-
-    
-  </span>
-  
-  
-
-            <span class="md-nav__icon md-icon"></span>
-          </label>
-        
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_3">
-            <span class="md-nav__icon md-icon"></span>
-            
-  
-    Rules and reports
-  
-
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../preview_rules/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Preview a rule
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../evaluate_rules/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Evaluate rules
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../report_templates/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Use a report template
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-          </ul>
-        </nav>
-      
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    
-    
-    
-    
-      
-      
-        
-          
-          
-        
-      
-    
-    
-      
-    
-    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
-      
-        
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
-        
-          
-          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="">
-            
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    File imports
-  
-
-    
-  </span>
-  
-  
-
-            <span class="md-nav__icon md-icon"></span>
-          </label>
-        
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_4">
-            <span class="md-nav__icon md-icon"></span>
-            
-  
-    File imports
-  
-
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../import_csv/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    CSV
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../import_hdf5/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    HDF5
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../import_mcap/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    MCAP
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../import_parquet/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Parquet
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../import_tdms/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    TDMS
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../import_ulog/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    ULog
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-          </ul>
-        </nav>
-      
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../pytest_plugin_quickstart/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Pytest Plugin Quickstart
+    Client tour
   
 
     
@@ -1159,17 +628,17 @@ You're not viewing the latest version.
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_6" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" checked>
         
           
-          <label class="md-nav__link" for="__nav_3_6" id="__nav_3_6_label" tabindex="">
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="">
             
   
   
   <span class="md-ellipsis">
     
   
-    Notebooks
+    Send data
   
 
     
@@ -1180,12 +649,12 @@ You're not viewing the latest version.
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_6_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_3_6">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3_3">
             <span class="md-nav__icon md-icon"></span>
             
   
-    Notebooks
+    Send data
   
 
           </label>
@@ -1198,14 +667,42 @@ You're not viewing the latest version.
   
   
     <li class="md-nav__item">
-      <a href="../basic/" class="md-nav__link">
+      <a href="../stream/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Sift Client Basic Usage
+    Stream telemetry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../import_files/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Import files
   
 
     
@@ -1242,7 +739,7 @@ You're not viewing the latest version.
   <span class="md-ellipsis">
     
   
-    Sift Client Ingestion
+    Advanced streaming
   
 
     
@@ -1260,7 +757,7 @@ You're not viewing the latest version.
   <span class="md-ellipsis">
     
   
-    Sift Client Ingestion
+    Advanced streaming
   
 
     
@@ -1379,6 +876,276 @@ You're not viewing the latest version.
   
 </nav>
       
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+      
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Work with channels
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Work with channels
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../read_channels/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Read channels
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../calculated_channels/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Save a calculated channel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+      
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_5" id="__nav_3_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rules and reports
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Rules and reports
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../preview_rules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Preview a rule
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evaluate_rules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluate rules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../report_templates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use a report template
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2350,9 +2117,10 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h1 id="sift-client-ingestion">Sift Client Ingestion<a class="anchor-link" href="#sift-client-ingestion">¶</a></h1><p>This notebook demonstrates features of SiftClient ingestion, from basic usage to advanced patterns.</p>
-<h2 id="prerequisites">Prerequisites<a class="anchor-link" href="#prerequisites">¶</a></h2><p><strong>Important</strong>: The ingestion streaming client requires the <code>sift-stream</code> optional dependency. Install it with:</p>
-<div class="highlight"><pre><span></span>pip<span class="w"> </span>install<span class="w"> </span>sift-stack-py<span class="o">[</span>sift-stream<span class="o">]</span>
+<h2 id="prerequisites">Prerequisites<a class="anchor-link" href="#prerequisites">¶</a></h2><p>Install the Sift client with the <code>sift-stream</code> extra.</p>
+<div class="highlight"><pre><span></span>python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"sift-stack-py[sift-stream]"</span>
 </pre></div>
+<p><code>SiftClient()</code> reads credentials from your Sift CLI profile or environment variables.</p>
 <h2 id="streaming-backups">Streaming backups<a class="anchor-link" href="#streaming-backups">¶</a></h2><p>Both streaming client factories require <code>streaming_mode</code>. Import <code>StreamingMode</code> from <code>sift_client.resources.ingestion</code> and pass one of:</p>
 <ul>
 <li><code>StreamingMode.LIVE_ONLY</code>: telemetry streams to Sift without local disk backups.</li>
@@ -2409,7 +2177,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 <span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span><span class="p">,</span> <span class="n">timezone</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">sift_client</span><span class="w"> </span><span class="kn">import</span> <span class="n">SiftClient</span><span class="p">,</span> <span class="n">SiftConnectionConfig</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sift_client</span><span class="w"> </span><span class="kn">import</span> <span class="n">SiftClient</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">sift_client.resources.ingestion</span><span class="w"> </span><span class="kn">import</span> <span class="n">StreamingMode</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">sift_client.sift_types</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">ChannelConfig</span><span class="p">,</span>
@@ -2421,14 +2189,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 
 
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">basic_example</span><span class="p">():</span>
-    <span class="c1"># Configure connection to Sift</span>
-    <span class="n">connection_config</span> <span class="o">=</span> <span class="n">SiftConnectionConfig</span><span class="p">(</span>
-        <span class="n">api_key</span><span class="o">=</span><span class="s2">"my_api_key"</span><span class="p">,</span>
-        <span class="n">grpc_url</span><span class="o">=</span><span class="s2">"sift_grpc_url"</span><span class="p">,</span>
-        <span class="n">rest_url</span><span class="o">=</span><span class="s2">"sift_rest_url"</span><span class="p">,</span>
-    <span class="p">)</span>
-
-    <span class="n">client</span> <span class="o">=</span> <span class="n">SiftClient</span><span class="p">(</span><span class="n">connection_config</span><span class="o">=</span><span class="n">connection_config</span><span class="p">)</span>
+    <span class="n">client</span> <span class="o">=</span> <span class="n">SiftClient</span><span class="p">()</span>
 
     <span class="c1"># Define your telemetry schema using an flow config and ingestion config</span>
     <span class="n">flow_config</span> <span class="o">=</span> <span class="n">FlowConfig</span><span class="p">(</span>
@@ -2479,7 +2240,7 @@ import random
 import time
 from datetime import datetime, timezone
 
-from sift_client import SiftClient, SiftConnectionConfig
+from sift_client import SiftClient
 from sift_client.resources.ingestion import StreamingMode
 from sift_client.sift_types import (
     ChannelConfig,
@@ -2491,14 +2252,7 @@ from sift_client.sift_types import (
 
 
 async def basic_example():
-    # Configure connection to Sift
-    connection_config = SiftConnectionConfig(
-        api_key="my_api_key",
-        grpc_url="sift_grpc_url",
-        rest_url="sift_rest_url",
-    )
-
-    client = SiftClient(connection_config=connection_config)
+    client = SiftClient()
 
     # Define your telemetry schema using an flow config and ingestion config
     flow_config = FlowConfig(
@@ -2592,13 +2346,7 @@ async def basic_example():
 <span class="w">    </span><span class="sd">"""Example showing advanced FlowBuilderPy usage with channel indices for maximum performance."""</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">sift_stream_bindings</span><span class="w"> </span><span class="kn">import</span> <span class="n">FlowBuilderPy</span><span class="p">,</span> <span class="n">TimeValuePy</span><span class="p">,</span> <span class="n">ValuePy</span>
 
-    <span class="n">connection_config</span> <span class="o">=</span> <span class="n">SiftConnectionConfig</span><span class="p">(</span>
-        <span class="n">api_key</span><span class="o">=</span><span class="s2">"my_api_key"</span><span class="p">,</span>
-        <span class="n">grpc_url</span><span class="o">=</span><span class="s2">"sift_grpc_url"</span><span class="p">,</span>
-        <span class="n">rest_url</span><span class="o">=</span><span class="s2">"sift_rest_url"</span><span class="p">,</span>
-    <span class="p">)</span>
-
-    <span class="n">client</span> <span class="o">=</span> <span class="n">SiftClient</span><span class="p">(</span><span class="n">connection_config</span><span class="o">=</span><span class="n">connection_config</span><span class="p">)</span>
+    <span class="n">client</span> <span class="o">=</span> <span class="n">SiftClient</span><span class="p">()</span>
 
     <span class="n">ingestion_config</span> <span class="o">=</span> <span class="n">IngestionConfigCreate</span><span class="p">(</span>
         <span class="n">asset_name</span><span class="o">=</span><span class="s2">"sift_rover_1"</span><span class="p">,</span>
@@ -2690,13 +2438,7 @@ async def basic_example():
     """Example showing advanced FlowBuilderPy usage with channel indices for maximum performance."""
     from sift_stream_bindings import FlowBuilderPy, TimeValuePy, ValuePy
 
-    connection_config = SiftConnectionConfig(
-        api_key="my_api_key",
-        grpc_url="sift_grpc_url",
-        rest_url="sift_rest_url",
-    )
-
-    client = SiftClient(connection_config=connection_config)
+    client = SiftClient()
 
     ingestion_config = IngestionConfigCreate(
         asset_name="sift_rover_1",
@@ -2831,13 +2573,7 @@ async def basic_example():
 
     <span class="kn">from</span><span class="w"> </span><span class="nn">sift_stream_bindings</span><span class="w"> </span><span class="kn">import</span> <span class="n">FlowBuilderPy</span><span class="p">,</span> <span class="n">TimeValuePy</span><span class="p">,</span> <span class="n">ValuePy</span>
 
-    <span class="n">connection_config</span> <span class="o">=</span> <span class="n">SiftConnectionConfig</span><span class="p">(</span>
-        <span class="n">api_key</span><span class="o">=</span><span class="s2">"my_api_key"</span><span class="p">,</span>
-        <span class="n">grpc_url</span><span class="o">=</span><span class="s2">"sift_grpc_url"</span><span class="p">,</span>
-        <span class="n">rest_url</span><span class="o">=</span><span class="s2">"sift_rest_url"</span><span class="p">,</span>
-    <span class="p">)</span>
-
-    <span class="n">client</span> <span class="o">=</span> <span class="n">SiftClient</span><span class="p">(</span><span class="n">connection_config</span><span class="o">=</span><span class="n">connection_config</span><span class="p">)</span>
+    <span class="n">client</span> <span class="o">=</span> <span class="n">SiftClient</span><span class="p">()</span>
 
     <span class="n">ingestion_config</span> <span class="o">=</span> <span class="n">IngestionConfigCreate</span><span class="p">(</span>
         <span class="n">asset_name</span><span class="o">=</span><span class="s2">"sift_rover_1"</span><span class="p">,</span>
@@ -2921,13 +2657,7 @@ async def basic_example():
 
     from sift_stream_bindings import FlowBuilderPy, TimeValuePy, ValuePy
 
-    connection_config = SiftConnectionConfig(
-        api_key="my_api_key",
-        grpc_url="sift_grpc_url",
-        rest_url="sift_rest_url",
-    )
-
-    client = SiftClient(connection_config=connection_config)
+    client = SiftClient()
 
     ingestion_config = IngestionConfigCreate(
         asset_name="sift_rover_1",
@@ -3066,7 +2796,7 @@ async def basic_example():
 
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">queue_based_lazy_flow_example</span><span class="p">():</span>
 <span class="w">    </span><span class="sd">"""Example demonstrating queue-based lazy flow creation with add_new_flows."""</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">sift_client</span><span class="w"> </span><span class="kn">import</span> <span class="n">SiftClient</span><span class="p">,</span> <span class="n">SiftConnectionConfig</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">sift_client</span><span class="w"> </span><span class="kn">import</span> <span class="n">SiftClient</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">sift_client.sift_types</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
         <span class="n">ChannelConfig</span><span class="p">,</span>
         <span class="n">ChannelDataType</span><span class="p">,</span>
@@ -3075,13 +2805,7 @@ async def basic_example():
         <span class="n">RunCreate</span><span class="p">,</span>
     <span class="p">)</span>
 
-    <span class="n">connection_config</span> <span class="o">=</span> <span class="n">SiftConnectionConfig</span><span class="p">(</span>
-        <span class="n">api_key</span><span class="o">=</span><span class="s2">"my_api_key"</span><span class="p">,</span>
-        <span class="n">grpc_url</span><span class="o">=</span><span class="s2">"sift_grpc_url"</span><span class="p">,</span>
-        <span class="n">rest_url</span><span class="o">=</span><span class="s2">"sift_rest_url"</span><span class="p">,</span>
-    <span class="p">)</span>
-
-    <span class="n">client</span> <span class="o">=</span> <span class="n">SiftClient</span><span class="p">(</span><span class="n">connection_config</span><span class="o">=</span><span class="n">connection_config</span><span class="p">)</span>
+    <span class="n">client</span> <span class="o">=</span> <span class="n">SiftClient</span><span class="p">()</span>
 
     <span class="c1"># Start with an empty ingestion config - flows will be added dynamically</span>
     <span class="n">ingestion_config</span> <span class="o">=</span> <span class="n">IngestionConfigCreate</span><span class="p">(</span>
@@ -3272,7 +2996,7 @@ class RawDataMessage:
 
 async def queue_based_lazy_flow_example():
     """Example demonstrating queue-based lazy flow creation with add_new_flows."""
-    from sift_client import SiftClient, SiftConnectionConfig
+    from sift_client import SiftClient
     from sift_client.sift_types import (
         ChannelConfig,
         ChannelDataType,
@@ -3281,13 +3005,7 @@ async def queue_based_lazy_flow_example():
         RunCreate,
     )
 
-    connection_config = SiftConnectionConfig(
-        api_key="my_api_key",
-        grpc_url="sift_grpc_url",
-        rest_url="sift_rest_url",
-    )
-
-    client = SiftClient(connection_config=connection_config)
+    client = SiftClient()
 
     # Start with an empty ingestion config - flows will be added dynamically
     ingestion_config = IngestionConfigCreate(
@@ -3537,12 +3255,7 @@ async def queue_based_lazy_flow_example():
 
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">auto_register_example</span><span class="p">():</span>
 <span class="w">    </span><span class="sd">"""Stream telemetry using all three AutoRegisterStreamingClient registration paths."""</span>
-    <span class="n">connection_config</span> <span class="o">=</span> <span class="n">SiftConnectionConfig</span><span class="p">(</span>
-        <span class="n">api_key</span><span class="o">=</span><span class="s2">"my_api_key"</span><span class="p">,</span>
-        <span class="n">grpc_url</span><span class="o">=</span><span class="s2">"sift_grpc_url"</span><span class="p">,</span>
-        <span class="n">rest_url</span><span class="o">=</span><span class="s2">"sift_rest_url"</span><span class="p">,</span>
-    <span class="p">)</span>
-    <span class="n">client</span> <span class="o">=</span> <span class="n">SiftClient</span><span class="p">(</span><span class="n">connection_config</span><span class="o">=</span><span class="n">connection_config</span><span class="p">)</span>
+    <span class="n">client</span> <span class="o">=</span> <span class="n">SiftClient</span><span class="p">()</span>
 
     <span class="c1"># Path 1 — Pre-registered: included in ingestion_config.flows.</span>
     <span class="c1"># Placed in the local cache during stream construction — first send has zero overhead.</span>
@@ -3641,12 +3354,7 @@ from sift_client.sift_types import (
 
 async def auto_register_example():
     """Stream telemetry using all three AutoRegisterStreamingClient registration paths."""
-    connection_config = SiftConnectionConfig(
-        api_key="my_api_key",
-        grpc_url="sift_grpc_url",
-        rest_url="sift_rest_url",
-    )
-    client = SiftClient(connection_config=connection_config)
+    client = SiftClient()
 
     # Path 1 — Pre-registered: included in ingestion_config.flows.
     # Placed in the local cache during stream construction — first send has zero overhead.
