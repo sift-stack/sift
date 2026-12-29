@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from sift_client import SiftClient
-from sift_client.resources.ingestion import StreamingMode, TracingConfig
+from sift_client.resources.ingestion import StreamingMode
 from sift_client.sift_types import (
     ChannelConfig,
     ChannelDataType,
@@ -27,8 +27,6 @@ async def main() -> None:
         ingestion_config=IngestionConfigCreate(asset_name=ASSET_NAME, flows=[thermal]),
         run=RunCreate(name=f"{ASSET_NAME}-batch-{uuid4().hex[:8]}"),
         streaming_mode=StreamingMode.LIVE_ONLY,
-        metrics_streaming_interval=None,
-        tracing_config=TracingConfig.console_only(level="warn"),
     ) as stream:
         start = datetime.now(timezone.utc) - timedelta(seconds=2)
         samples = [

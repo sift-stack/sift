@@ -4,7 +4,7 @@ import asyncio
 from uuid import uuid4
 
 from sift_client import SiftClient
-from sift_client.resources.ingestion import StreamingMode, TracingConfig
+from sift_client.resources.ingestion import StreamingMode
 from sift_client.sift_types import (
     ChannelConfig,
     ChannelDataType,
@@ -32,8 +32,6 @@ async def main() -> None:
         run=RunCreate(name=f"{ASSET_NAME}-backups-{uuid4().hex[:8]}"),
         streaming_mode=StreamingMode.LIVE_WITH_BACKUPS,
         disk_backup_policy=policy,
-        metrics_streaming_interval=None,
-        tracing_config=TracingConfig.console_only(level="warn"),
     ) as stream:
         await stream.send(thermal.as_flow(values={"temperature": 65.0}))
         run_id = stream.get_run_id()
