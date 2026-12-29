@@ -1506,8 +1506,8 @@ Use <code>StreamingMode.LIVE_WITH_BACKUPS</code> to save them to disk for replay
 <p>If you streamed CSV rows with <code>IngestionService</code>, pass the file paths to
 <code>client.data_import.import_from_path()</code> in one call to import them into a
 single run. For elapsed seconds, use <code>TimeFormat.RELATIVE_SECONDS</code> with the
-same <code>relative_start_time</code> for each file. See <code>data_import/csv/multiple_files.py</code>
-in the <a href="../../examples/">Python examples</a>.</p>
+same <code>relative_start_time</code> for each file. See the
+<a href="../../examples/import_csv/#import-two-files-into-one-run">multi-file CSV example</a>.</p>
 <h2 id="download-channel-data">Download channel data<a class="headerlink" href="#download-channel-data" title="Permanent link">&para;</a></h2>
 <p>For a single-asset run, look up the channels by run ID and pass the channel
 objects to <code>get_data()</code>. It returns a pandas DataFrame per channel name,
@@ -1556,9 +1556,9 @@ replaces the previous selection.</p>
 </span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="n">rule</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">rules</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">rule</span><span class="p">,</span> <span class="n">RuleUpdate</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="s2">&quot;Review intervals above 80 °C.&quot;</span><span class="p">))</span>
 </span></code></pre></div>
 <p><strong>Create or reuse a rule</strong> — Choose a stable key for a new rule, such as
-<code>f"high-temperature-{asset_id}"</code>. This function returns the saved rule unchanged
-on subsequent runs. Resolve <code>asset_names</code> and <code>tag_names</code> to <code>asset_ids</code> and
-<code>asset_tag_ids</code>, including the telemetry asset.</p>
+<code>f"high-temperature-{asset_id}"</code>. This function reuses active rules and stops
+if an archived rule already owns the key. Resolve <code>asset_names</code> and <code>tag_names</code>
+to <code>asset_ids</code> and <code>asset_tag_ids</code>, including the telemetry asset.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">sift_client.sift_types</span><span class="w"> </span><span class="kn">import</span> <span class="n">ChannelReference</span><span class="p">,</span> <span class="n">RuleAction</span><span class="p">,</span> <span class="n">RuleAnnotationType</span><span class="p">,</span> <span class="n">RuleCreate</span>
 </span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>
 </span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="k">def</span><span class="w"> </span><span class="nf">get_or_create_temperature_rule</span><span class="p">(</span>
@@ -1641,19 +1641,23 @@ separately.</p>
 <h3 id="ros-bags">ROS bags<a class="headerlink" href="#ros-bags" title="Permanent link">&para;</a></h3>
 <p><code>sift_client</code> cannot import ROS bags directly. If you use <code>RosbagsUploadService</code>,
 record or convert the data to MCAP with <code>ros2msg</code> schemas and <code>cdr</code> messages.
-Install the <code>mcap</code> extra for your version of <code>sift-stack-py</code>. This uploads
-<code>recording.mcap</code> and waits for the import job.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="n">job</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">data_import</span><span class="o">.</span><span class="n">import_from_path</span><span class="p">(</span><span class="s2">&quot;recording.mcap&quot;</span><span class="p">,</span> <span class="n">asset</span><span class="o">=</span><span class="s2">&quot;vehicle&quot;</span><span class="p">)</span>
-</span><span id="__span-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="n">job</span><span class="o">.</span><span class="n">wait_until_complete</span><span class="p">()</span>
+Install the <code>mcap</code> extra for your version of <code>sift-stack-py</code>. Check the
+import status after the job finishes, as shown in the <a href="../../examples/import_mcap/">MCAP example</a>.</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">sift_client.sift_types.data_import</span><span class="w"> </span><span class="kn">import</span> <span class="n">DataImportStatus</span>
+</span><span id="__span-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>
+</span><span id="__span-16-3"><a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="n">job</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">data_import</span><span class="o">.</span><span class="n">import_from_path</span><span class="p">(</span><span class="s2">&quot;recording.mcap&quot;</span><span class="p">,</span> <span class="n">asset</span><span class="o">=</span><span class="s2">&quot;vehicle&quot;</span><span class="p">)</span>
+</span><span id="__span-16-4"><a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="n">job</span><span class="o">.</span><span class="n">wait_until_complete</span><span class="p">()</span>
+</span><span id="__span-16-5"><a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a><span class="n">result</span> <span class="o">=</span> <span class="n">job</span><span class="o">.</span><span class="n">get_data_import</span><span class="p">()</span>
+</span><span id="__span-16-6"><a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a><span class="k">if</span> <span class="n">result</span><span class="o">.</span><span class="n">status</span> <span class="o">!=</span> <span class="n">DataImportStatus</span><span class="o">.</span><span class="n">SUCCEEDED</span><span class="p">:</span>
+</span><span id="__span-16-7"><a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a>    <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">error_message</span> <span class="ow">or</span> <span class="sa">f</span><span class="s2">&quot;Import ended with </span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">status</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
 </span></code></pre></div>
-<p>The <a href="https://github.com/sift-stack/sift/tree/python/v0.29.0/python/examples/data_import/mcap">MCAP example</a>
-includes a sample file. Its script also needs <code>python-dotenv</code> and <code>ASSET_NAME</code>.</p>
 <h2 id="runnable-examples">Runnable examples<a class="headerlink" href="#runnable-examples" title="Permanent link">&para;</a></h2>
-<p>Follow <code>python/examples/README.md</code> to run the <a href="../../examples/">Python examples</a>
-in a test organization. Start with <code>ingestion/stream.py</code> and pass its run ID to
-<code>channels/read.py</code> and <code>rules/preview.py</code>. Expect a peak of 90 °C and one
-predicted annotation above 80 °C. The report scripts <code>reports/evaluate.py</code> and
-<code>reports/templates.py</code> share a key per asset so reruns update the same rule.</p>
+<p><a href="../../examples/#setup">Set up the v0.30 examples</a> in a test organization.
+<a href="../../examples/stream/">Stream a sample run</a>, then use its ID to
+<a href="../../examples/read_channels/">read channels</a> and <a href="../../examples/preview_rules/">preview a rule</a>.
+Expect a peak of 90 °C and one predicted annotation above 80 °C.
+The <a href="../../examples/evaluate_rules/">report</a> and <a href="../../examples/report_templates/">template</a>
+examples share a key per asset so reruns update the same temperature rule.</p>
 
 
 
