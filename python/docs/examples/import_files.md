@@ -1,5 +1,7 @@
 # Import files
 
+[CSV](#csv) · [HDF5](#hdf5) · [MCAP](#mcap) · [Parquet](#parquet) · [TDMS](#tdms) · [ULog](#ulog)
+
 After [setup](index.md#setup), run an example from `python/`. Each script reads
 the sample files beside it. Edit `ASSET_NAME` at the top to use a different
 asset. When importing your own files, you can
