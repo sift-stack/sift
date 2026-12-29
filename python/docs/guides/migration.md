@@ -7,9 +7,9 @@ for the legacy client.
 
 ## Migration checklist
 
-To compare the **before** and **after** snippets, install v0.29.0 in a test
-environment. If you only need the **after** snippets, stay on v0.30. Keep
-any extras you use, such as `sift-stack-py[sift-stream]`, when changing versions.
+Run the **after** snippets with the current SDK. To run the **before** snippets,
+install v0.29.0 in a separate test environment. Keep any extras you use,
+such as `sift-stack-py[sift-stream]`, when changing versions.
 
 ```bash
 python -m pip install "sift-stack-py==0.29.0"
@@ -35,7 +35,7 @@ python -m pip install "sift-stack-py==0.29.0"
 If you're using a coding agent, give it this guide and the files to migrate.
 
 ```text
-Migrate the selected files from sift_py to sift_client for v0.30. Preserve
+Migrate the selected files from sift_py to sift_client. Preserve
 IDs, client keys, units and rule settings. Run offline tests only. Report
 remaining sift_py imports, missing inputs and checks that require live data.
 Keep any temporary <0.30 pin until those checks pass.
@@ -72,7 +72,7 @@ In async code, use `await client.async_.ping.ping()`.
 | `sift_py.report_templates` | `client.reports.templates` and `client.reports.create_from_template()` |
 | `sift_py.rest` | `client.rest_client` |
 | `sift_py.rule` and `sift_py.ingestion.rule` | [`client.rules`, `RuleCreate` and `RuleUpdate`](#migrate-telemetry-rules) |
-| `sift_py.rule_evaluation` | [`client.reports.create_from_rules()`](#evaluate-rules-on-a-run) or `client.rules.preview()` in v0.30 |
+| `sift_py.rule_evaluation` | [`client.reports.create_from_rules()`](#evaluate-rules-on-a-run) or `client.rules.preview()` |
 | `sift_py.tag` (internal helpers) | `client.tags` |
 | `sift_py.yaml` and `sift_py.ingestion.config.yaml` | [Python models](#yaml-configuration) in `sift_client.sift_types` |
 
@@ -199,7 +199,7 @@ temperature = read_temperature(run_id)
 
 Pass UTC datetimes for `start` (inclusive) and `end` (exclusive). If you used
 `sample_ms`, resample the full-resolution DataFrame or use the [raw gRPC API](#call-a-grpc-method).
-In v0.30, `get_data()` also accepts calculated channels alongside recorded channels.
+`get_data()` accepts both recorded and calculated channels.
 
 ## Migrate telemetry rules
 
@@ -264,7 +264,7 @@ For external rules, set `is_external=True` and omit `client_key`.
 
 Use the same `run_id` and saved `rule_id` for both versions. The examples
 below create reports and can create annotations. To preview annotations
-without writing anything in v0.30, use `client.rules.preview(run=run_id, rules=[rule_id])`.
+without saving them, use `client.rules.preview(run=run_id, rules=[rule_id])`.
 
 **Before**
 
@@ -350,7 +350,7 @@ if result.status != DataImportStatus.SUCCEEDED:
 
 ## Runnable examples
 
-[Set up the v0.30 examples](../examples/index.md#setup) in a test organization.
+[Set up the examples](../examples/index.md#setup) in a test organization.
 [Stream a sample run](../examples/stream.md), then use its ID to
 [read channels](../examples/read_channels.md) and [preview a rule](../examples/preview_rules.md).
 Expect a peak of 90 °C and one predicted annotation above 80 °C.

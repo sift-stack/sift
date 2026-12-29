@@ -7,11 +7,10 @@ the top of its script.
 
 <!-- --8<-- [start:install] -->
 
-Install the SDK and its streaming and file import dependencies. Rule previews
-and calculated channel reads require version 0.30.0 or later.
+Install the SDK with the streaming and file import extras.
 
 ```sh
-python -m pip install 'sift-stack-py[sift-stream,file-imports]>=0.30.0'
+python -m pip install --upgrade 'sift-stack-py[sift-stream,file-imports]'
 ```
 
 <!-- --8<-- [end:install] -->
