@@ -919,24 +919,11 @@ are created they become viewable in the Sift application.
 """
 
 import warnings
-from importlib.util import find_spec as _find_spec
-
-_MIGRATION_GUIDE = "https://sift-stack.github.io/sift/python/latest/guides/migration/"
-
-# Keep this initializer after removal. Leftover cache directories have no origin.
-_legacy = _find_spec("sift_py._internal")
-if _legacy is None or _legacy.origin is None:
-    raise ModuleNotFoundError(
-        "sift_py was removed in sift-stack-py 0.30.0. "
-        f"Migrate to sift_client using {_MIGRATION_GUIDE}\n"
-        'To restore sift_py, run python -m pip install "sift-stack-py==0.29.0"',
-        name="sift_py",
-    )
 
 warnings.warn(
     "sift_py was deprecated in v0.10.0 and will be removed in v0.30.0. "
     "To keep using sift_py, pin 'sift-stack-py<0.30'. "
-    f"See the sift_client migration guide at {_MIGRATION_GUIDE}",
+    "See the sift_client migration guide at https://sift-stack.github.io/sift/python/latest/guides/migration/",
     category=FutureWarning,
     stacklevel=2,
 )

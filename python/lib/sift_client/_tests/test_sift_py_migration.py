@@ -13,12 +13,9 @@ import pytest
 def test_removed_sift_py_points_to_migration(
     tmp_path: Path, statement: str, stale_cache: bool
 ) -> None:
-    # Simulate the release with only the import shim left.
-    package = tmp_path / "sift_py"
-    package.mkdir()
-    shutil.copy(Path(__file__).resolve().parents[2] / "sift_py" / "__init__.py", package)
+    shutil.copy(Path(__file__).resolve().parents[2] / "sift_py.py", tmp_path)
     if stale_cache:
-        (package / "_internal" / "__pycache__").mkdir(parents=True)
+        (tmp_path / "sift_py" / "__pycache__").mkdir(parents=True)
 
     result = subprocess.run(
         [sys.executable, "-ES", "-c", statement],

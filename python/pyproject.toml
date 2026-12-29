@@ -433,6 +433,9 @@ directory = "chore"
 name = "Chores"
 showcontent = false
 
+[tool.setuptools]
+py-modules = ["sift_py"]
+
 [tool.setuptools.packages.find]
 where = ["lib"]
 exclude = ["sift_client._tests", "sift_client._tests.*"]
