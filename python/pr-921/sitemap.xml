@@ -25,27 +25,7 @@
          <lastmod>2026-12-29</lastmod>
     </url>
     <url>
-         <loc>https://sift-stack.github.io/sift/python/pr-921/examples/import_csv/</loc>
-         <lastmod>2026-12-29</lastmod>
-    </url>
-    <url>
-         <loc>https://sift-stack.github.io/sift/python/pr-921/examples/import_hdf5/</loc>
-         <lastmod>2026-12-29</lastmod>
-    </url>
-    <url>
-         <loc>https://sift-stack.github.io/sift/python/pr-921/examples/import_mcap/</loc>
-         <lastmod>2026-12-29</lastmod>
-    </url>
-    <url>
-         <loc>https://sift-stack.github.io/sift/python/pr-921/examples/import_parquet/</loc>
-         <lastmod>2026-12-29</lastmod>
-    </url>
-    <url>
-         <loc>https://sift-stack.github.io/sift/python/pr-921/examples/import_tdms/</loc>
-         <lastmod>2026-12-29</lastmod>
-    </url>
-    <url>
-         <loc>https://sift-stack.github.io/sift/python/pr-921/examples/import_ulog/</loc>
+         <loc>https://sift-stack.github.io/sift/python/pr-921/examples/import_files/</loc>
          <lastmod>2026-12-29</lastmod>
     </url>
     <url>
@@ -94,6 +74,10 @@
     </url>
     <url>
          <loc>https://sift-stack.github.io/sift/python/pr-921/guides/pytest_plugin/pass_fail_behavior/</loc>
+         <lastmod>2026-12-29</lastmod>
+    </url>
+    <url>
+         <loc>https://sift-stack.github.io/sift/python/pr-921/guides/pytest_plugin/quickstart/</loc>
          <lastmod>2026-12-29</lastmod>
     </url>
     <url>
