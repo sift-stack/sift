@@ -1,6 +1,7 @@
 """Exercise the example entry points without credentials or a running Sift instance."""
 
 import runpy
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, create_autospec
 
@@ -75,24 +76,25 @@ def stream(mock_client):
 
 
 def test_stream_produces_one_temperature_excursion(example, stream, mock_client, capsys):
-    example("ingestion/stream.py")
+    samples = example("ingestion/stream.py")["SAMPLES"]
     assert "Run ID: example-run" in capsys.readouterr().out
     create = mock_client.async_.ingestion.create_ingestion_config_streaming_client
     config = create.await_args.kwargs["ingestion_config"]
     assert config.asset_name == "example-vehicle"
-    assert [flow.name for flow in config.flows] == ["vehicle_metrics", "cooling"]
-    flows = [call.args[0] for call in stream.send.await_args_list]
-    readings = [flow for flow in flows if flow.flow == "vehicle_metrics"]
-    temperatures = [
-        value.value
-        for flow in readings
-        for value in flow.channel_values
-        if value.name == "temperature"
-    ]
-    assert [t > 80 for t in temperatures] == [False, False, False, True, True, True, False, False]
-    assert [flow.timestamp for flow in flows if flow.flow == "cooling"] == [
-        flow.timestamp for flow in readings
-    ]
+    assert [flow.name for flow in config.flows] == ["vehicle_metrics"]
+    readings = [call.args[0] for call in stream.send.await_args_list]
+    assert len(readings) == len(samples) == 8
+    cooling = [temperature > 80 for _, temperature in samples]
+    assert cooling == [False, False, False, True, True, True, False, False]
+    for second, (velocity, temperature) in enumerate(samples):
+        reading = readings[second]
+        assert reading.flow == "vehicle_metrics"
+        assert reading.timestamp == readings[0].timestamp + timedelta(seconds=second)
+        assert {channel.name: channel.value for channel in reading.channel_values} == {
+            "velocity": velocity,
+            "temperature": temperature,
+            "cooling_enabled": cooling[second],
+        }
     stream.__aexit__.assert_awaited_once()
 
 
