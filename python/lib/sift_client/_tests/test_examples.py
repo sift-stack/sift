@@ -175,7 +175,9 @@ def test_report_examples(example, mock_client, script, existing):
     reports.wait_until_complete.assert_called_once_with(job=create.return_value, timeout_secs=120)
     (standard,) = save.call_args_list[0].args[0]
     assert standard.client_key == "example-high-temperature-asset"
-    mock_client.rules.find.assert_called_once_with(client_keys=[standard.client_key])
+    mock_client.rules.find.assert_called_once_with(
+        client_keys=[standard.client_key], include_archived=True
+    )
     if existing:
         assert isinstance(standard, RuleUpdate)
         assert standard.resource_id == rules[0].id_

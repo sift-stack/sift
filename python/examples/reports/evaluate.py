@@ -43,7 +43,7 @@ def main() -> None:
         action=review,
     )
     # Use the same rule for every run of this asset, including in templates.py.
-    existing = client.rules.find(client_keys=[standard.client_key])
+    existing = client.rules.find(client_keys=[standard.client_key], include_archived=True)
     if existing:
         standard = RuleUpdate(**standard.model_dump(exclude_unset=True))
         standard.resource_id = existing.id_

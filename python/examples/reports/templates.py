@@ -42,7 +42,7 @@ def main() -> None:
         action=RuleAction.annotation(RuleAnnotationType.DATA_REVIEW, tags=[]),
     )
     # Use the same rule for every run of this asset, including in evaluate.py.
-    existing = client.rules.find(client_keys=[temperature_check.client_key])
+    existing = client.rules.find(client_keys=[temperature_check.client_key], include_archived=True)
     if existing:
         temperature_check = RuleUpdate(**temperature_check.model_dump(exclude_unset=True))
         temperature_check.resource_id = existing.id_
