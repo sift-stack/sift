@@ -87,7 +87,12 @@ fn run(clargs: cli::Args) -> Result<ExitCode> {
                 return run_future(cmd::agent::update(clargs.profile, args));
             }
             AgentCmd::Doctor => return run_future(cmd::agent::doctor(clargs.profile)),
-            AgentCmd::Uninstall => return cmd::agent::uninstall(),
+            AgentCmd::Uninstall => return cmd::agent::uninstall(clargs.profile),
+            AgentCmd::AuthHeaders(args) => {
+                let ctx = Context::new(clargs.profile, clargs.disable_tls)?;
+                cmd::agent::auth_headers(&ctx, &args.endpoint)?;
+                return Ok(ExitCode::SUCCESS);
+            }
         },
         _ => (),
     }

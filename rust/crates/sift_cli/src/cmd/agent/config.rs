@@ -12,17 +12,17 @@ use serde_json::{Map, Value, json};
 use super::{AccessMode, Environment, Harness, Profile, Registration, files};
 
 #[derive(Debug)]
-struct CommandOutput {
+pub(super) struct CommandOutput {
     success: bool,
     stdout: Vec<u8>,
     stderr: Vec<u8>,
 }
 
-trait Runner {
+pub(super) trait Runner {
     fn output(&self, program: &str, args: &[OsString]) -> io::Result<CommandOutput>;
 }
 
-struct SystemRunner;
+pub(super) struct SystemRunner;
 
 impl Runner for SystemRunner {
     fn output(&self, program: &str, args: &[OsString]) -> io::Result<CommandOutput> {
@@ -644,11 +644,11 @@ fn access_from_flag(flag: &str) -> Option<AccessMode> {
     }
 }
 
-fn valid_profile(profile: &str) -> bool {
+pub(super) fn valid_profile(profile: &str) -> bool {
     !profile.is_empty() && !profile.starts_with('-')
 }
 
-fn is_sift_cli(command: &str) -> bool {
+pub(super) fn is_sift_cli(command: &str) -> bool {
     Path::new(command)
         .file_name()
         .and_then(OsStr::to_str)
@@ -686,7 +686,7 @@ fn container_key(harness: Harness) -> &'static str {
     }
 }
 
-fn load_json(path: &Path) -> Result<Option<Map<String, Value>>> {
+pub(super) fn load_json(path: &Path) -> Result<Option<Map<String, Value>>> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_symlink() => {
             return Err(anyhow!(
@@ -904,7 +904,12 @@ fn remove_native(harness: Harness, runner: &dyn Runner) -> Result<()> {
     run_checked(runner, program, &args, action)
 }
 
-fn run_checked(runner: &dyn Runner, program: &str, args: &[OsString], action: &str) -> Result<()> {
+pub(super) fn run_checked(
+    runner: &dyn Runner,
+    program: &str,
+    args: &[OsString],
+    action: &str,
+) -> Result<()> {
     let output = runner
         .output(program, args)
         .with_context(|| format!("failed to {action}"))?;
@@ -919,7 +924,7 @@ fn run_checked(runner: &dyn Runner, program: &str, args: &[OsString], action: &s
     Err(anyhow!("failed to {action}: {detail}"))
 }
 
-fn os_args<const N: usize>(values: [&str; N]) -> Vec<OsString> {
+pub(super) fn os_args<const N: usize>(values: [&str; N]) -> Vec<OsString> {
     values.into_iter().map(OsString::from).collect()
 }
 
