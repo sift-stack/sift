@@ -12,7 +12,7 @@ from sift_client.sift_types import (
     RuleUpdate,
 )
 
-RUN_ID = "paste the run ID printed by stream.py"
+RUN_ID = "your run ID"  # A single-asset run with temperature (°C) and velocity (m/s).
 
 client = SiftClient()
 run = client.runs.get(run_id=RUN_ID)

@@ -1,19 +1,7 @@
 # Sift Python examples
 
-Start with [streaming](ingestion/stream.py) to generate a short vehicle run,
-or use your own data. Edit the constants at the top of each script before
-running it. The full workflow uses a single-asset run with `temperature`
-in °C and `velocity` in m/s.
-
-| Task | Script | Input |
-| --- | --- | --- |
-| Stream telemetry | [ingestion/stream.py](ingestion/stream.py) | `ASSET_NAME` |
-| Import two CSV files into one run | [data_import/csv/multiple_files.py](data_import/csv/multiple_files.py) | `ASSET_NAME` and bundled samples |
-| Read recorded and calculated values | [channels/read.py](channels/read.py) | `RUN_ID`, optional `CALCULATED_CHANNEL_ID` |
-| Save a velocity calculation | [channels/calculated.py](channels/calculated.py) | `RUN_ID` |
-| Preview annotations | [rules/preview.py](rules/preview.py) | `RUN_ID`, optional `RULE_ID` |
-| Evaluate standard and external rules | [reports/evaluate.py](reports/evaluate.py) | `RUN_ID` |
-| Create and use a report template | [reports/templates.py](reports/templates.py) | `RUN_ID` and `RULE_ID` |
+Each script runs independently. Choose a task and edit the constants at
+the top of its script.
 
 ## Setup
 
@@ -30,79 +18,58 @@ python -m pip install 'sift-stack-py[sift-stream,file-imports]>=0.30.0'
 
 `SiftClient()` uses your `sift-cli` profile or exported environment variables.
 See [Credentials and profiles](../docs/guides/credentials.md) for setup.
-Run the commands below from the repository's `python/` directory.
 
-To check your connection without creating a run, try `client.ping.ping()`
-as shown in the [client tour](../docs/examples/basic.ipynb).
+To check your connection, try `client.ping.ping()` as shown in the
+[client tour](../docs/examples/basic.ipynb).
 
-**These examples write to your Sift organization.** Streaming and file imports
-reuse the asset named by `ASSET_NAME` or create it if needed. The calculation
-and report examples also save resources.
+**These examples write to your Sift organization.** They can create assets,
+runs, calculated channels, rules, templates and reports.
 
-## Create a run
+From the repository's `python/` directory, run `python` followed by the script
+path. This command streams sample telemetry.
 
 ```sh
 python examples/ingestion/stream.py
 ```
 
-The script creates a vehicle run and sends eight timestamped samples of
-`velocity` in m/s, `temperature` in °C and `cooling_enabled`. The motor heats
-from 65 °C to 90 °C and cools to 68 °C.
+## Send data
 
-Paste the printed run ID into `RUN_ID` in the scripts below. New runs may
-take a moment to become queryable.
+- [Stream telemetry](ingestion/stream.py) sends eight samples of velocity,
+  temperature and cooling status to a new run on `example-vehicle`.
+  New runs may take a moment to appear.
+- [Import files](data_import/) includes CSV, HDF5, MCAP, Parquet, TDMS and
+  ULog samples. The [multi-file CSV example](data_import/csv/multiple_files.py)
+  combines two files in one run.
 
-## Read and calculate channels
+For more streaming options, try [FlowBuilderPy](ingestion/flow_builder.py),
+[batch sending](ingestion/batch.py), [lazy flows](ingestion/lazy_flows.py),
+[auto-registration](ingestion/auto_register.py) or [disk backups](ingestion/backups.py).
 
-```sh
-python examples/channels/read.py
-python examples/channels/calculated.py
-```
+## Work with channels
 
-`read.py` reads both recorded channels and an unsaved Fahrenheit expression.
-`calculated.py` creates a saved velocity calculation and updates its units
-and description. Paste the ID it prints into `CALCULATED_CHANNEL_ID` in
-`read.py` and rerun it to read all four series together.
+Set `RUN_ID` to any run with the channels listed below. You can also use the
+sample run from the streaming example.
 
-The table aligns samples by timestamp. At peak temperature you should see
-90 °C, 194 °F, 12 m/s and 43.2 km/h.
+| Script | Input | Result |
+| --- | --- | --- |
+| [Read channels](channels/read.py) | `temperature` (°C) and `velocity` (m/s) | Recorded values and an inline Fahrenheit calculation |
+| [Save a calculation](channels/calculated.py) | `velocity` (m/s) | A saved channel in km/h |
 
-## Preview rules and generate reports
+## Rules and reports
 
-```sh
-python examples/rules/preview.py
-python examples/reports/evaluate.py
-```
+Set `RUN_ID` to a single-asset run with `temperature` in °C.
 
-The draft preview predicts one annotation above 80 °C without saving anything.
-`evaluate.py` saves a standard temperature rule and an external velocity rule,
-creates a report and prints open, passed and failed counts for each rule.
-Reruns reuse the temperature rule for the asset and create a new external rule.
-
-Paste the standard rule's ID into `RULE_ID` in `templates.py` to generate
-a report from a reusable template. You can also set `RULE_ID` in `preview.py`
-to compare the saved rule with the draft.
-
-```sh
-python examples/reports/templates.py
-```
-
-## Import multiple CSV files
-
-Import [vehicle.csv](data_import/csv/vehicle.csv) and
-[battery.csv](data_import/csv/battery.csv) into one run with a single
-`import_from_path()` call. Both files use the same start time, so the battery
-reading at 2.5 seconds falls between two vehicle samples.
-
-```sh
-python examples/data_import/csv/multiple_files.py
-```
+- [Preview a rule](rules/preview.py) predicts annotations above 80 °C without saving anything.
+- [Evaluate rules](reports/evaluate.py) also needs `velocity` in m/s. It saves a
+  temperature rule and an external velocity rule, then evaluates both in one report.
+- [Use a report template](reports/templates.py) creates a temperature rule if
+  needed and generates a report from a new template.
 
 <!-- --8<-- [start:metadata] -->
 
 ## Update asset metadata (optional)
 
-Use the same `ASSET_NAME` as `stream.py`. An update replaces the entire
+Set `ASSET_NAME` to an existing asset. An update replaces the entire
 metadata map, so merge the new field with the existing ones.
 
 ```python
@@ -119,9 +86,7 @@ client.assets.update(asset, AssetUpdate(metadata=metadata))
 
 <!-- --8<-- [end:metadata] -->
 
-## More examples
+## Record test results
 
-- [File imports](data_import/) cover CSV, HDF5, MCAP, Parquet, TDMS and ULog.
-  Each script uses the sample beside it.
-- The [pytest plugin demo](pytest_plugin/README.md) shows how to record test
-  steps, measurements and results. It includes intentional failures.
+The [pytest plugin demo](pytest_plugin/README.md) records test steps,
+measurements and results. It includes intentional failures.

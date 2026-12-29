@@ -53,6 +53,7 @@ extra:
 
 # Kept out of the nav but still built so the old URL redirects to the guide.
 not_in_nav: |
+  /examples/ingestion.md
   /examples/pytest_plugin_quickstart.md
   /examples/pytest_plugin.md
 
@@ -66,7 +67,6 @@ nav:
       - Send data:
           - Stream telemetry: examples/stream.md
           - Import files: examples/import_files.md
-          - Advanced streaming: examples/ingestion.ipynb
       - Work with channels:
           - Read channels: examples/read_channels.md
           - Save a calculated channel: examples/calculated_channels.md

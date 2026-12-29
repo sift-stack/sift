@@ -7,7 +7,7 @@ from sift_client.sift_types import (
     ChannelReference,
 )
 
-RUN_ID = "paste the run ID printed by stream.py"
+RUN_ID = "your run ID"  # A run with one velocity channel in m/s.
 
 client = SiftClient()
 (velocity,) = client.channels.list_(run=RUN_ID, name="velocity")

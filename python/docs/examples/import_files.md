@@ -1,10 +1,14 @@
 # Import files
 
-[CSV](#csv) · [HDF5](#hdf5) · [MCAP](#mcap) · [Parquet](#parquet) · [TDMS](#tdms) · [ULog](#ulog)
+[`import_from_path()`][sift_client.resources.DataImportAPI.import_from_path]
+supports [CSV](#csv), [HDF5](#hdf5), [MCAP](#mcap), [Parquet](#parquet),
+[TDMS](#tdms), [ULog](#ulog) and Chapter 10 (`.ch10`, `.c10`). For HDF5
+and Parquet, pass `data_type` when detecting the configuration because
+the extension alone doesn't identify the layout.
 
-After [setup](index.md#setup), run an example from `python/`. Each script reads
-the sample files beside it. Edit `ASSET_NAME` at the top to use a different
-asset. When importing your own files, you can
+Each script reads the samples beside it. Edit `ASSET_NAME` to use a different
+asset. For a single file, you can pass `compression="gzip"` to compress the
+upload using temporary disk space. For your own files, you can
 [adjust the detected configuration](#adjust-the-detected-configuration).
 
 ## CSV
@@ -13,10 +17,6 @@ asset. When importing your own files, you can
 
 Sift detects the `timestamp` column in `sample_data.csv` and imports the ten
 remaining columns as channels.
-
-```sh
-python examples/data_import/csv/main.py
-```
 
 ```python title="examples/data_import/csv/main.py"
 --8<-- "examples/data_import/csv/main.py"
@@ -29,27 +29,18 @@ Both count seconds from the same start time, so the battery reading at
 2.5 seconds falls between two vehicle samples. Use the printed run ID to
 [read the vehicle channels](read_channels.md).
 
-```sh
-python examples/data_import/csv/multiple_files.py
-```
-
 ```python title="examples/data_import/csv/multiple_files.py"
 --8<-- "examples/data_import/csv/multiple_files.py"
 ```
 
 ## HDF5
 
-Set `data_type` to match the layout of your file. The examples use Unix
-timestamps in nanoseconds. For other timestamps, set `time_format` when
-calling `detect_config()`.
+HDF5 timestamps don't specify their units. Each example sets `time_format`
+to match the sample's Unix timestamps in nanoseconds.
 
 ### Separate time and value datasets
 
 The three channels in this sample share a single `timestamp` dataset.
-
-```sh
-python examples/data_import/hdf5/one_d/main.py
-```
 
 ```python title="examples/data_import/hdf5/one_d/main.py"
 --8<-- "examples/data_import/hdf5/one_d/main.py"
@@ -58,10 +49,6 @@ python examples/data_import/hdf5/one_d/main.py
 ### Two columns per dataset
 
 Each sensor stores timestamps in the first column and values in the second.
-
-```sh
-python examples/data_import/hdf5/two_d/main.py
-```
 
 ```python title="examples/data_import/hdf5/two_d/main.py"
 --8<-- "examples/data_import/hdf5/two_d/main.py"
@@ -72,23 +59,15 @@ python examples/data_import/hdf5/two_d/main.py
 Each record in `sensors` contains a timestamp, voltage, current and temperature.
 The three measurements become separate channels.
 
-```sh
-python examples/data_import/hdf5/compound/main.py
-```
-
 ```python title="examples/data_import/hdf5/compound/main.py"
 --8<-- "examples/data_import/hdf5/compound/main.py"
 ```
 
 ## MCAP
 
-This ROS 2 recording uses `ros2msg` schemas and CDR messages. Sift combines
-the topic and field names into channels such as `/imu/data.angular_velocity.x`
-and `/battery.voltage`.
-
-```sh
-python examples/data_import/mcap/main.py
-```
+This ROS 2 recording includes `/imu/data` and `/battery`. The script filters
+the detected channels to import only the acceleration and angular velocity
+fields on `/imu/data`. Change `TOPIC` to select a different topic.
 
 ```python title="examples/data_import/mcap/main.py"
 --8<-- "examples/data_import/mcap/main.py"
@@ -101,10 +80,6 @@ python examples/data_import/mcap/main.py
 Each row contains a timestamp and values for `speed`, `rpm` and `temperature`.
 Sift detects the channels from the column names.
 
-```sh
-python examples/data_import/parquet/flat_dataset/main.py
-```
-
 ```python title="examples/data_import/parquet/flat_dataset/main.py"
 --8<-- "examples/data_import/parquet/flat_dataset/main.py"
 ```
@@ -114,10 +89,6 @@ python examples/data_import/parquet/flat_dataset/main.py
 The file contains only `timestamp` and `value`. The script names the channel
 `speed` and sets its units to m/s.
 
-```sh
-python examples/data_import/parquet/single_channel_per_row/single_channel/main.py
-```
-
 ```python title="examples/data_import/parquet/single_channel_per_row/single_channel/main.py"
 --8<-- "examples/data_import/parquet/single_channel_per_row/single_channel/main.py"
 ```
@@ -126,10 +97,6 @@ python examples/data_import/parquet/single_channel_per_row/single_channel/main.p
 
 The `channel` column identifies which channel receives the `value` in each row.
 
-```sh
-python examples/data_import/parquet/single_channel_per_row/multi_channel/main.py
-```
-
 ```python title="examples/data_import/parquet/single_channel_per_row/multi_channel/main.py"
 --8<-- "examples/data_import/parquet/single_channel_per_row/multi_channel/main.py"
 ```
@@ -137,11 +104,8 @@ python examples/data_import/parquet/single_channel_per_row/multi_channel/main.py
 ## TDMS
 
 Sift uses the waveform start time and sample interval to calculate timestamps.
-To try explicit timestamps, change the filename to `sample_data_time_channel.tdms`.
-
-```sh
-python examples/data_import/tdms/main.py
-```
+Set `import_file_properties=True` to save the file's name, date and description
+as run metadata.
 
 ```python title="examples/data_import/tdms/main.py"
 --8<-- "examples/data_import/tdms/main.py"
@@ -149,13 +113,10 @@ python examples/data_import/tdms/main.py
 
 ## ULog
 
-Import a PX4 flight log and look for channels such as `sensor_accel_0.x`.
-For logs without a GPS fix, pass the log start time as `relative_start_time`
-to `detect_config()`.
-
-```sh
-python examples/data_import/ulog/main.py
-```
+The script imports a PX4 flight log and saves the firmware version and
+battery capacity as run metadata. Without a GPS fix, the import fails
+unless you set `relative_start_time` on `UlogImportConfig` to the log's
+start time.
 
 ```python title="examples/data_import/ulog/main.py"
 --8<-- "examples/data_import/ulog/main.py"

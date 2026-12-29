@@ -3,14 +3,20 @@
 from pathlib import Path
 
 from sift_client import SiftClient
-from sift_client.sift_types.data_import import DataImportStatus
+from sift_client.sift_types.data_import import DataImportStatus, UlogImportConfig
 
 ASSET_NAME = "example-ulog"
 
 client = SiftClient()
 path = Path(__file__).with_name("sample_data.ulg")
 
-job = client.data_import.import_from_path(path, asset=ASSET_NAME)
+# Save the firmware version and battery capacity as run metadata.
+config = UlogImportConfig(
+    asset_name=ASSET_NAME,
+    info_keys=["ver_sw"],
+    param_keys=["BAT1_CAPACITY"],
+)
+job = client.data_import.import_from_path(path, config=config)
 job.wait_until_complete()
 result = job.get_data_import()
 if result.status != DataImportStatus.SUCCEEDED:

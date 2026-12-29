@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from sift_client import SiftClient
-from sift_client.sift_types.data_import import DataImportStatus, DataTypeKey
+from sift_client.sift_types.data_import import DataImportStatus, DataTypeKey, TimeFormat
 
 ASSET_NAME = "example-hdf5-two-d"
 
@@ -14,6 +14,7 @@ job = client.data_import.import_from_path(
     path,
     asset=ASSET_NAME,
     data_type=DataTypeKey.HDF5_TWO_D,
+    time_format=TimeFormat.ABSOLUTE_UNIX_NANOSECONDS,
 )
 job.wait_until_complete()
 result = job.get_data_import()

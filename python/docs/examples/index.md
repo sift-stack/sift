@@ -1,34 +1,40 @@
 # Python examples
 
-[Stream a short vehicle run](stream.md) and reuse its ID to explore the SDK.
-You can also use an existing run with the channels listed on each page.
+Each example shows one `sift_client` task. The pages include the full Python
+scripts, which also run in CI with a mocked client.
 
 ## Setup
 
 --8<-- "examples/README.md:install"
 
-Use a [CLI profile or environment variables](../guides/credentials.md) for a
-test organization. These examples can create assets, runs, calculations,
-rules and reports. To check your connection first, try `client.ping.ping()`
-in the [client tour](basic.ipynb).
+`SiftClient()` reads credentials from your [CLI profile or environment variables](../guides/credentials.md).
+The examples can create assets, runs, calculated channels, rules, templates
+and reports in your organization.
 
-Each page includes the full script. For the scripts and sample files together,
-download the source archive for the matching `python/vX.Y.Z` tag from
+Download the source archive for your `python/vX.Y.Z` tag from
 [GitHub releases](https://github.com/sift-stack/sift/releases?q=python%2F).
-Edit the constants at the top of each script, then run it from the
-archive's `python/` directory.
+Edit the constants at the top of the script. From the archive's `python/`
+directory, run `python` followed by the path shown above the code.
+This command streams sample telemetry.
 
-## Work with a run
+```sh
+python examples/ingestion/stream.py
+```
 
-| Task | What you'll see |
+## Choose an example
+
+The [client tour](basic.ipynb) introduces assets, runs and channels in a notebook.
+For tasks that need a run, use one with the channels listed on the page
+or send sample data to create one.
+
+| Task | Examples |
 | --- | --- |
-| [Stream telemetry](stream.md) | Eight samples and a new run ID |
-| [Import files](import_files.md) | CSV, HDF5, MCAP, Parquet, TDMS and ULog samples |
-| [Advanced streaming](ingestion.ipynb) | Dynamic flows, buffering and streaming backups |
-| [Read channels](read_channels.md) | Recorded values and an inline Fahrenheit calculation |
-| [Save a calculated channel](calculated_channels.md) | Velocity converted from m/s to km/h |
-| [Preview a rule](preview_rules.md) | Predicted annotations without saving a rule |
-| [Evaluate rules](evaluate_rules.md) | A report with standard and external rules |
-| [Use a report template](report_templates.md) | A reusable temperature check |
+| Send data | [Stream telemetry](stream.md) or [import files](import_files.md) |
+| Work with channels | [Read channels](read_channels.md) or [save a calculated channel](calculated_channels.md) |
+| Rules and reports | [Preview a rule](preview_rules.md), [evaluate rules](evaluate_rules.md) or [use a report template](report_templates.md) |
 
-For test results, see the [pytest plugin quickstart](../guides/pytest_plugin/quickstart.md).
+## Next steps
+
+- Browse the [Sift Client API][sift_client] for resources and types.
+- See the [guides](../guides/index.md) for configuration or the
+  [pytest plugin quickstart](../guides/pytest_plugin/quickstart.md) to record test results.

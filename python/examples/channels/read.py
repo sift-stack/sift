@@ -1,18 +1,10 @@
-"""Read ingested channels, an inline expression and an optional saved calculation together."""
-
-from __future__ import annotations
+"""Read recorded channels and an inline expression in one request."""
 
 import pandas as pd
 from sift_client import SiftClient
-from sift_client.sift_types import (
-    CalculatedChannel,
-    CalculatedChannelCreate,
-    Channel,
-    ChannelReference,
-)
+from sift_client.sift_types import CalculatedChannelCreate, ChannelReference
 
-RUN_ID = "paste the run ID printed by stream.py"
-CALCULATED_CHANNEL_ID = ""  # Optional ID from calculated.py.
+RUN_ID = "your run ID"  # A run with temperature (°C) and velocity (m/s) channels.
 
 client = SiftClient()
 ingested = client.channels.list_(run=RUN_ID, names=["temperature", "velocity"])
@@ -25,12 +17,7 @@ fahrenheit = CalculatedChannelCreate(
         ChannelReference(channel_reference="$1", channel_identifier="temperature")
     ],
 )
-channels: list[Channel | CalculatedChannelCreate | CalculatedChannel] = [*ingested, fahrenheit]
-if CALCULATED_CHANNEL_ID:
-    saved = client.calculated_channels.get(calculated_channel_id=CALCULATED_CHANNEL_ID)
-    channels.append(saved)
-
-frames = client.channels.get_data(run=RUN_ID, channels=channels)
+frames = client.channels.get_data(run=RUN_ID, channels=[*ingested, fahrenheit])
 
 # Each channel has its own timestamp index. Align the samples on that index.
 combined = pd.concat(frames.values(), axis=1)
