@@ -143,7 +143,8 @@ asyncio.run(stream_drive(run_id))
 
 In a running event loop, use `await stream_drive(run_id)`. Exiting `async with`
 drains the queue. `LIVE_ONLY` can lose unacknowledged samples on reconnect.
-Use `StreamingMode.LIVE_WITH_BACKUPS` to save them to disk for replay.
+Use [`StreamingMode.LIVE_WITH_BACKUPS`](../examples/stream.md#streaming-backups)
+to save them to disk for replay.
 
 - For a new run, pass `RunCreate(name="drive", client_key=unique_key)` from
   `sift_client.sift_types` with a fresh key.
@@ -151,6 +152,13 @@ Use `StreamingMode.LIVE_WITH_BACKUPS` to save them to disk for replay.
   Keep each flow's channel names, order, types and units unchanged.
 - Use the full channel name (`motor.temperature`) if you previously set `component="motor"`.
 - If `TelemetryConfig` included rules, [migrate them separately](#migrate-telemetry-rules).
+
+| `sift_py` streaming workflow | `sift_client` example |
+| --- | --- |
+| Send several samples with `try_ingest_flows()` | [`await stream.batch_send(samples)`](../examples/stream.md#batch-sending) with samples built by `as_flow()` |
+| Add a flow at runtime with `try_create_flow()` | [`await stream.add_new_flows([flow_config])`](../examples/stream.md#lazy-flows) before sending its first sample |
+| Register flows on first use with `force_lazy_flow_creation=True` | [Auto-registration](../examples/stream.md#auto-register) with `staged_configs` to preserve units |
+| Pass ordered values to `create_ingestion_request()` | [`FlowBuilderPy`](../examples/stream.md#flowbuilderpy) to build requests by channel index |
 
 ## Import CSV files
 
@@ -343,8 +351,8 @@ separately.
 
 `sift_client` cannot import ROS bags directly. If you use `RosbagsUploadService`,
 record or convert the data to MCAP with `ros2msg` schemas and `cdr` messages.
-Install the `mcap` extra for your version of `sift-stack-py`. Check the
-import status after the job finishes, as shown in the [MCAP example](../examples/import_files.md#mcap).
+Install the `mcap` extra for your version of `sift-stack-py`. This imports
+all supported topics and checks the result.
 
 ```python
 from sift_client.sift_types.data_import import DataImportStatus
@@ -356,15 +364,19 @@ if result.status != DataImportStatus.SUCCEEDED:
     raise RuntimeError(result.error_message or f"Import ended with {result.status.name}")
 ```
 
+To [import a single topic](../examples/import_files.md#mcap), filter `config.data`
+and stop if there are no matches. An empty selection imports all detected channels.
+
 ## Runnable examples
 
 [Set up the examples](../examples/index.md#setup) in a test organization.
-Edit the constants at the top of each script before running it.
+Each script runs independently. Set `RUN_ID` to an existing run ID or
+[stream a sample run](../examples/stream.md) and use its printed ID.
+The sample peaks at 90 °C and produces one predicted annotation above 80 °C.
 
-1. [Stream a sample run](../examples/stream.md). Set `ASSET_NAME` to choose
-   an asset, then copy the printed run ID into `RUN_ID` in the following scripts.
-2. [Read channels](../examples/read_channels.md) and [preview a rule](../examples/preview_rules.md).
-   Expect a peak of 90 °C and one predicted annotation above 80 °C.
-3. [Evaluate rules](../examples/evaluate_rules.md). Copy the printed temperature
-   `Rule ID` into `RULE_ID` in the [template example](../examples/report_templates.md).
-   Use the same `RUN_ID`.
+- With `temperature` in °C on a single asset, [preview a draft rule](../examples/preview_rules.md)
+  or [create a report from a template](../examples/report_templates.md).
+  The template script finds or creates the temperature rule for that asset.
+- With `velocity` in m/s, [save a calculated channel](../examples/calculated_channels.md).
+- With both channels on one asset, [read channel data](../examples/read_channels.md)
+  or [evaluate rules in a report](../examples/evaluate_rules.md).
