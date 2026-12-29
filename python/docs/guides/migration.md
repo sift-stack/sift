@@ -1,19 +1,17 @@
 # Migrate from `sift_py` to `sift_client`
 
-**`sift-stack-py` v0.30.0 removed `sift_py`.** If you see
-`ModuleNotFoundError: No module named 'sift_py'`, pin `sift-stack-py<0.30`
-while you migrate. See the [v0.29.0 API reference](https://sift-stack.github.io/sift/python/v0.29.0/reference/sift_py/)
-for the legacy client.
-
-## Migration checklist
-
-Run the **after** snippets with the current SDK. To run the **before** snippets,
-install v0.29.0 in a separate test environment. Keep any extras you use,
-such as `sift-stack-py[sift-stream]`, when changing versions.
+**`sift-stack-py` v0.30.0 removed `sift_py`.** If an existing script fails to
+import `sift_py`, reinstall v0.29.0 in the script's environment.
 
 ```bash
 python -m pip install "sift-stack-py==0.29.0"
 ```
+
+Pin `sift-stack-py<0.30` while migrating. Keep any extras you use, such as
+`sift-stack-py[sift-stream]`. Use the [v0.29.0 API reference](https://sift-stack.github.io/sift/python/v0.29.0/reference/sift_py/)
+for the **before** snippets and the current SDK for the **after** snippets.
+
+## Migration checklist
 
 1. Find legacy imports and check the YAML files those callers load.
 
@@ -112,7 +110,7 @@ with service.buffered_ingestion() as stream:
 ```python
 import asyncio
 from datetime import datetime, timezone
-from sift_client.resources.ingestion import StreamingMode, TracingConfig
+from sift_client.resources.ingestion import StreamingMode
 from sift_client.sift_types import (
     ChannelConfig, ChannelDataType, FlowConfig, IngestionConfigCreate,
 )
@@ -130,8 +128,6 @@ async def stream_drive(run_id):
         ingestion_config=IngestionConfigCreate(asset_name=asset.name, flows=[metrics]),
         run=run_id,
         streaming_mode=StreamingMode.LIVE_ONLY,
-        metrics_streaming_interval=None,
-        tracing_config=TracingConfig.console_only(level="warn"),
     ) as stream:
         sample = metrics.as_flow(
             timestamp=datetime.now(timezone.utc), values={"temperature": 84.0}
