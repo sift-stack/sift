@@ -1,67 +1,24 @@
-"""Import an HDF5 file with the two-dimensional schema into Sift.
+"""Import HDF5 datasets with a timestamp and a value in each row."""
 
-In this layout, each dataset has shape ``[N, 2]`` where column 0 is time and
-column 1 is the channel value. Channel name, units, and description are read
-from the dataset's attributes when present.
-"""
+from pathlib import Path
 
-import os
-
-from dotenv import load_dotenv
 from sift_client import SiftClient
-from sift_client.sift_types.data_import import DataTypeKey
+from sift_client.sift_types.data_import import DataImportStatus, DataTypeKey, TimeFormat
 
-if __name__ == "__main__":
-    load_dotenv()
+ASSET_NAME = "example-hdf5-two-d"
 
-    grpc_uri = os.getenv("SIFT_GRPC_URI")
-    assert grpc_uri, "expected 'SIFT_GRPC_URI' environment variable to be set"
+client = SiftClient()
+path = Path(__file__).with_name("sample_data.h5")
 
-    rest_uri = os.getenv("SIFT_REST_URI")
-    assert rest_uri, "expected 'SIFT_REST_URI' environment variable to be set"
+job = client.data_import.import_from_path(
+    path,
+    asset=ASSET_NAME,
+    data_type=DataTypeKey.HDF5_TWO_D,
+    time_format=TimeFormat.ABSOLUTE_UNIX_NANOSECONDS,
+)
+job.wait_until_complete()
+result = job.get_data_import()
+if result.status != DataImportStatus.SUCCEEDED:
+    raise RuntimeError(result.error_message or f"Import ended with {result.status.name}")
 
-    apikey = os.getenv("SIFT_API_KEY")
-    assert apikey, "expected 'SIFT_API_KEY' environment variable to be set"
-
-    asset_name = os.getenv("ASSET_NAME")
-    assert asset_name, "expected 'ASSET_NAME' environment variable to be set"
-
-    client = SiftClient(api_key=apikey, grpc_url=grpc_uri, rest_url=rest_uri)
-
-    # Auto-detect the config and import the file. HDF5 requires the layout
-    # (data_type) to be specified since the extension alone is ambiguous.
-    # HDF5 timestamps aren't self-describing, so time_format defaults to
-    # TimeFormat.ABSOLUTE_UNIX_NANOSECONDS; override it if your timestamps
-    # are in a different format.
-    import_job = client.data_import.import_from_path(
-        "sample_data.h5",
-        asset=asset_name,
-        data_type=DataTypeKey.HDF5_TWO_D,
-    )
-
-    import_job.wait_until_complete()
-
-    # If auto-detect doesn't quite match your file, inspect the config and patch
-    # it before importing. Common fixes: change the time format, override a
-    # channel's data type, or drop a channel that shouldn't be imported.
-    #
-    # from sift_client.sift_types.data_import import TimeFormat
-    #
-    # config = client.data_import.detect_config(
-    #     "sample_data.h5",
-    #     data_type=DataTypeKey.HDF5_TWO_D,
-    # )
-    # print(config)  # inspect what was auto-detected
-    #
-    # # Example: timestamps are unix seconds instead of unix nanoseconds
-    # config.time_format = TimeFormat.ABSOLUTE_UNIX_SECONDS
-    #
-    # # Example: drop a channel from the import
-    # config.data = [d for d in config.data if d.name != "sensor_0"]
-    #
-    # import_job = client.data_import.import_from_path(
-    #     "sample_data.h5",
-    #     asset=asset_name,
-    #     config=config,
-    # )
-    # import_job.wait_until_complete()
+print(f"Asset name: {ASSET_NAME}")

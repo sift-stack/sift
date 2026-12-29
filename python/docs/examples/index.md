@@ -1,36 +1,40 @@
-# Examples Directory
+# Python examples
 
-This section contains interactive Jupyter notebook examples demonstrating how to use the Sift Python client library.
+Each example shows one `sift_client` task. The pages include the full Python
+scripts, which also run in CI with a mocked client.
 
-## Available Examples
+## Setup
 
-- **[Basic Usage](basic.ipynb)** - Introduction to the Sift Python client, covering basic operations and API usage
-- **[Data Ingestion](ingestion.ipynb)** - Learn how to ingest telemetry data into Sift using various methods
-- **[Pytest Plugin Quickstart](pytest_plugin_quickstart.md)** - Guided tour of the runnable demo project under `python/examples/pytest_plugin/`
+--8<-- "examples/README.md:install"
 
-For the conceptual reference on the pytest plugin (fixtures, configuration,
-report structure, and pass/fail behavior), see the
-[Pytest Plugin guide](../guides/pytest_plugin/index.md).
+`SiftClient()` reads credentials from your [CLI profile or environment variables](../guides/credentials.md).
+The examples can create assets, runs, calculated channels, rules, templates
+and reports in your organization.
 
-## Running Examples Locally
+Download the source archive for your `python/vX.Y.Z` tag from
+[GitHub releases](https://github.com/sift-stack/sift/releases?q=python%2F).
+Edit the constants at the top of the script. From the archive's `python/`
+directory, run `python` followed by the path shown above the code.
+This command streams sample telemetry.
 
-To run these examples on your local machine:
+```sh
+python examples/ingestion/stream.py
+```
 
-1. Install the Sift Python client:
-   ```bash
-   pip install sift-stack-py
-   ```
+## Choose an example
 
-2. Set up your environment variables in a `.env` file next to the notebook files:
-   ```bash
-   SIFT_API_KEY="your-api-key"
-   SIFT_GRPC_URI="your-sift-grpc-url"
-   SIFT_REST_URI="your-sift-rest-url"
-   ```
+The [client tour](basic.ipynb) introduces assets, runs and channels in a notebook.
+For tasks that need a run, use one with the channels listed on the page
+or send sample data to create one.
 
-3. Open the notebooks in Jupyter after downloading them:
-   ```bash
-   jupyter notebook
-   ```
+| Task | Examples |
+| --- | --- |
+| Send data | [Stream telemetry](stream.md) or [import files](import_files.md) |
+| Work with channels | [Read channels](read_channels.md) or [save a calculated channel](calculated_channels.md) |
+| Rules and reports | [Preview a rule](preview_rules.md), [evaluate rules](evaluate_rules.md) or [use a report template](report_templates.md) |
 
-For more examples including command-line scripts, see the [examples directory](https://github.com/sift-stack/sift/tree/main/python/examples) in the repository.
+## Next steps
+
+- Browse the [Sift Client API][sift_client] for resources and types.
+- See the [guides](../guides/index.md) for configuration or the
+  [pytest plugin quickstart](../guides/pytest_plugin/quickstart.md) to record test results.

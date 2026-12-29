@@ -1,47 +1,31 @@
-"""Import a Parquet file with multiple channels (one channel per row) into Sift."""
+"""Import a Parquet file with one channel per row."""
 
-import os
+from pathlib import Path
 
-from dotenv import load_dotenv
 from sift_client import SiftClient
 from sift_client.sift_types.data_import import (
+    DataImportStatus,
     ParquetMultiChannelConfig,
     ParquetSingleChannelPerRowImportConfig,
     ParquetTimeColumn,
+    TimeFormat,
 )
 
-if __name__ == "__main__":
-    load_dotenv()
+ASSET_NAME = "example-parquet-multi-channel"
 
-    grpc_uri = os.getenv("SIFT_GRPC_URI")
-    assert grpc_uri, "expected 'SIFT_GRPC_URI' environment variable to be set"
+client = SiftClient()
+path = Path(__file__).with_name("sample_data.parquet")
 
-    rest_uri = os.getenv("SIFT_REST_URI")
-    assert rest_uri, "expected 'SIFT_REST_URI' environment variable to be set"
+config = ParquetSingleChannelPerRowImportConfig(
+    asset_name=ASSET_NAME,
+    time_column=ParquetTimeColumn(path="timestamp", format=TimeFormat.ABSOLUTE_UNIX_MICROSECONDS),
+    multi_channel=ParquetMultiChannelConfig(name_path="channel", data_path="value"),
+)
 
-    apikey = os.getenv("SIFT_API_KEY")
-    assert apikey, "expected 'SIFT_API_KEY' environment variable to be set"
+job = client.data_import.import_from_path(path, config=config)
+job.wait_until_complete()
+result = job.get_data_import()
+if result.status != DataImportStatus.SUCCEEDED:
+    raise RuntimeError(result.error_message or f"Import ended with {result.status.name}")
 
-    asset_name = os.getenv("ASSET_NAME")
-    assert asset_name, "expected 'ASSET_NAME' environment variable to be set"
-
-    client = SiftClient(api_key=apikey, grpc_url=grpc_uri, rest_url=rest_uri)
-
-    # SCPR requires declaring the channel layout explicitly. Here each row
-    # identifies its channel via a name column, so set multi_channel with the
-    # name and value column paths.
-    config = ParquetSingleChannelPerRowImportConfig(
-        asset_name=asset_name,
-        time_column=ParquetTimeColumn(path="timestamp"),
-        multi_channel=ParquetMultiChannelConfig(
-            name_path="channel",
-            data_path="value",
-        ),
-    )
-
-    import_job = client.data_import.import_from_path(
-        "sample_data.parquet",
-        config=config,
-    )
-
-    import_job.wait_until_complete()
+print(f"Asset name: {ASSET_NAME}")

@@ -1,3 +1,0 @@
-python-dotenv
-pandas
-sift-stack-py

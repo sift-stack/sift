@@ -53,6 +53,8 @@ extra:
 
 # Kept out of the nav but still built so the old URL redirects to the guide.
 not_in_nav: |
+  /examples/ingestion.md
+  /examples/pytest_plugin_quickstart.md
   /examples/pytest_plugin.md
 
 nav:
@@ -60,14 +62,23 @@ nav:
   - Sift Client API
   - Sift Py API
   - Examples:
-      - examples/index.md
-      - Basic Usage: examples/basic.ipynb
-      - Data Ingestion: examples/ingestion.ipynb
-      - Pytest Plugin Quickstart: examples/pytest_plugin_quickstart.md
+      - Overview: examples/index.md
+      - Client tour: examples/basic.ipynb
+      - Send data:
+          - Stream telemetry: examples/stream.md
+          - Import files: examples/import_files.md
+      - Work with channels:
+          - Read channels: examples/read_channels.md
+          - Save a calculated channel: examples/calculated_channels.md
+      - Rules and reports:
+          - Preview a rule: examples/preview_rules.md
+          - Evaluate rules: examples/evaluate_rules.md
+          - Use a report template: examples/report_templates.md
   - Guides:
       - guides/index.md
       - Credentials and profiles: guides/credentials.md
-      - Pytest Plugin:
+      - Pytest plugin:
+          - Quickstart: guides/pytest_plugin/quickstart.md
           - Overview: guides/pytest_plugin/index.md
           - Configuration & Defaults: guides/pytest_plugin/configuration.md
           - Running Modes: guides/pytest_plugin/running_modes.md
@@ -86,6 +97,7 @@ plugins:
   - mkdocs-jupyter:
       include_source: True
       execute: False
+      ignore_h1_titles: True
   - mkdocstrings:
       default_handler: python
       handlers:
@@ -148,7 +160,8 @@ markdown_extensions:
       line_spans: __span
       pygments_lang_class: true
   - pymdownx.inlinehilite
-  - pymdownx.snippets
+  - pymdownx.snippets:
+      check_paths: true
   - pymdownx.superfences
 
 

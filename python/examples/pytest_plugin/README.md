@@ -10,7 +10,6 @@ gate markers, and the ini opt-outs.
 examples/pytest_plugin/
 ├── conftest.py                            # registers the plugin
 ├── pyproject.toml                         # pytest knobs + report name/test_case/metadata
-├── .env.example                           # credential template (copy to .env for local runs)
 └── tests/
     ├── pytest_only/                       # subpackage step: `pytest_only` opens a parent step
     │   ├── __init__.py
@@ -29,12 +28,12 @@ nested classes), and parametrize axes each open a parent step. Flip
 
 ## Run it
 
-**Against a real Sift org**:
+After the [shared setup](../README.md#setup), install pytest and run from
+`python/examples/pytest_plugin/`. To send results to Sift, use your
+[CLI profile or environment variables](../../docs/guides/credentials.md).
 
 ```bash
-pip install pytest-dotenv        # auto-loads .env; or export the vars yourself
-cp .env.example .env
-# Fill in SIFT_API_KEY / SIFT_GRPC_URI / SIFT_REST_URI
+python -m pip install pytest
 pytest -v
 ```
 
