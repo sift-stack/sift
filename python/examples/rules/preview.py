@@ -2,7 +2,6 @@
 
 import argparse
 
-from dotenv import load_dotenv
 from sift_client import SiftClient
 from sift_client.sift_types import (
     ChannelReference,
@@ -21,11 +20,10 @@ def show_preview(label: str, result: RulePreviewResult) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run-id", required=True, help="Run from ingestion/stream.py")
+    parser.add_argument("--run-id", required=True, help="Run with a temperature channel")
     parser.add_argument("--rule-id", help="Saved rule ID from reports/evaluate.py")
     args = parser.parse_args()
 
-    load_dotenv()
     client = SiftClient()
     run = client.runs.get(run_id=args.run_id)
     if len(run.asset_ids) != 1:

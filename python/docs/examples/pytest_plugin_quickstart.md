@@ -1,7 +1,6 @@
 # Pytest Plugin Quickstart
 
-A walkthrough of the runnable demo at
-[`python/examples/pytest_plugin/`](https://github.com/sift-stack/sift/tree/main/python/examples/pytest_plugin).
+This page walks through the demo in `python/examples/pytest_plugin/`.
 The demo is a self-contained pytest project that exercises every layer of the
 plugin's step tree: packages, modules, classes (including nested), parametrize
 axes, manual substeps, and gate markers. It also includes a tests directory
@@ -17,7 +16,6 @@ For a conceptual reference (fixtures, ini flags, status semantics), see the
 examples/pytest_plugin/
 ├── conftest.py                            # registers the plugin
 ├── pyproject.toml                         # pytest knobs + report name/test_case/metadata
-├── .env.example                           # credential template
 └── tests/
     ├── pytest_only/                       # subpackage step
     │   ├── __init__.py
@@ -33,9 +31,7 @@ above each test becomes its own parent step in the report tree.
 ## `conftest.py`
 
 A single `pytest_plugins` declaration loads the plugin. The default
-`sift_client` fixture reads `SIFT_API_KEY` / `SIFT_GRPC_URI` / `SIFT_REST_URI`
-from the environment. Set them in your shell, your CI secret store, or a
-local `.env` (`pip install pytest-dotenv` auto-loads it).
+`sift_client` fixture uses your [credentials and profiles](../guides/credentials.md).
 
 ```python title="conftest.py"
 --8<-- "examples/pytest_plugin/conftest.py"
@@ -51,12 +47,6 @@ placeholders.
 
 ```toml title="pyproject.toml"
 --8<-- "examples/pytest_plugin/pyproject.toml"
-```
-
-## `.env.example`
-
-```bash title=".env.example"
---8<-- "examples/pytest_plugin/.env.example"
 ```
 
 ## The pytest_only module
@@ -82,10 +72,16 @@ descriptions, nested classes, stacked `@pytest.mark.parametrize`, and
 
 ## Run it
 
+After [setup](index.md#setup), install pytest and switch to the demo directory.
+
+```bash
+python -m pip install pytest
+cd examples/pytest_plugin
+```
+
 ### Without Sift credentials
 
 ```bash
-cd python/examples/pytest_plugin
 pytest --sift-disabled -v
 ```
 
@@ -97,8 +93,6 @@ tree or unit-testing measurement logic.
 ### Against a real Sift org
 
 ```bash
-cp .env.example .env
-# Fill in SIFT_API_KEY / SIFT_GRPC_URI / SIFT_REST_URI
 pytest -v
 ```
 

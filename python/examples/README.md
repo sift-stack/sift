@@ -16,18 +16,20 @@ in m/s, skip straight to the task you want to try.
 
 ## Setup
 
-Run these commands from the repository's `python/` directory in a virtual
-environment. Installing the checkout gives you the same client version as the
-examples.
+<!-- --8<-- [start:install] -->
+
+Install the SDK and its streaming and file import dependencies. Rule previews
+and calculated channel reads require version 0.30.0 or later.
 
 ```sh
-python -m pip install -e '.[sift-stream]' python-dotenv
-cp examples/.env.example examples/.env
+python -m pip install 'sift-stack-py[sift-stream,file-imports]>=0.30.0'
 ```
 
-Fill in `SIFT_API_KEY`, `SIFT_GRPC_URI` and `SIFT_REST_URI` for a test
-organization. If you've already configured a Sift CLI profile or exported these
-variables, you can skip the `.env` file for the vehicle examples.
+<!-- --8<-- [end:install] -->
+
+`SiftClient()` uses your `sift-cli` profile or exported environment variables.
+See [Credentials and profiles](../docs/guides/credentials.md) for setup.
+Run the commands below from the repository's `python/` directory.
 
 To check your connection without creating a run, try `client.ping.ping()`
 as shown in the [Basic Usage notebook](../docs/examples/basic.ipynb).
@@ -109,28 +111,29 @@ reading at 2.5 seconds falls between two vehicle samples. The script uses
 python examples/data_import/csv/multiple_files.py
 ```
 
+<!-- --8<-- [start:metadata] -->
+
 ## Update asset metadata (optional)
 
 Use the asset name printed by `stream.py`. An update replaces the entire
 metadata map, so merge the new field with the existing ones.
 
 ```python
-from dotenv import load_dotenv
 from sift_client import SiftClient
 from sift_client.sift_types import AssetUpdate
 
-load_dotenv("examples/.env")
 client = SiftClient()
 asset = client.assets.get(name="paste the asset name here")
 metadata = {**asset.metadata, "sift_example": True}
 client.assets.update(asset, AssetUpdate(metadata=metadata))
 ```
 
+<!-- --8<-- [end:metadata] -->
+
 ## More examples
 
-- [File imports](data_import/) upload entire CSV, HDF5, MCAP, Parquet, TDMS
-  or ULog files. Set `ASSET_NAME` and the three connection variables in
-  `examples/.env`. From the directory containing the sample file, install
-  `requirements.txt` and run `python main.py`.
+- [File imports](data_import/) cover CSV, HDF5, MCAP, Parquet, TDMS and ULog.
+  Each script uses the sample beside it. Set `ASSET_NAME` to reuse an asset
+  or leave it unset to generate a name.
 - The [pytest plugin demo](pytest_plugin/README.md) shows how to record test
   steps, measurements and results. It includes intentional failures.

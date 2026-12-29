@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from dotenv import load_dotenv
 from sift_client import SiftClient
 from sift_client.sift_types import ChannelDataType
 from sift_client.sift_types.data_import import (
@@ -19,7 +18,6 @@ from sift_client.sift_types.data_import import (
 )
 
 if __name__ == "__main__":
-    load_dotenv()
     client = SiftClient()
     here = Path(__file__).parent
     asset_name = os.getenv("ASSET_NAME") or f"example-csv-{uuid4().hex[:8]}"

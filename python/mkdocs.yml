@@ -60,10 +60,26 @@ nav:
   - Sift Client API
   - Sift Py API
   - Examples:
-      - examples/index.md
-      - Basic Usage: examples/basic.ipynb
-      - Data Ingestion: examples/ingestion.ipynb
+      - Overview: examples/index.md
+      - Telemetry and channels:
+          - Stream telemetry: examples/stream.md
+          - Read channels: examples/read_channels.md
+          - Save a calculated channel: examples/calculated_channels.md
+      - Rules and reports:
+          - Preview a rule: examples/preview_rules.md
+          - Evaluate rules: examples/evaluate_rules.md
+          - Use a report template: examples/report_templates.md
+      - File imports:
+          - CSV: examples/import_csv.md
+          - HDF5: examples/import_hdf5.md
+          - MCAP: examples/import_mcap.md
+          - Parquet: examples/import_parquet.md
+          - TDMS: examples/import_tdms.md
+          - ULog: examples/import_ulog.md
       - Pytest Plugin Quickstart: examples/pytest_plugin_quickstart.md
+      - Notebooks:
+          - Basic Usage: examples/basic.ipynb
+          - Data Ingestion: examples/ingestion.ipynb
   - Guides:
       - guides/index.md
       - Credentials and profiles: guides/credentials.md
@@ -148,7 +164,8 @@ markdown_extensions:
       line_spans: __span
       pygments_lang_class: true
   - pymdownx.inlinehilite
-  - pymdownx.snippets
+  - pymdownx.snippets:
+      check_paths: true
   - pymdownx.superfences
 
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 
 import pandas as pd
-from dotenv import load_dotenv
 from sift_client import SiftClient
 from sift_client.sift_types import (
     CalculatedChannel,
@@ -17,11 +16,12 @@ from sift_client.sift_types import (
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run-id", required=True, help="Run from ingestion/stream.py")
+    parser.add_argument(
+        "--run-id", required=True, help="Run with temperature and velocity channels"
+    )
     parser.add_argument("--calculated-channel-id", help="Saved calculation from calculated.py")
     args = parser.parse_args()
 
-    load_dotenv()
     client = SiftClient()
     ingested = client.channels.list_(run=args.run_id, names=["temperature", "velocity"])
     if sorted(channel.name for channel in ingested) != ["temperature", "velocity"]:

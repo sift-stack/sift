@@ -1,8 +1,9 @@
 """Import a Parquet file containing a single channel into Sift."""
 
 import os
+from pathlib import Path
+from uuid import uuid4
 
-from dotenv import load_dotenv
 from sift_client import SiftClient
 from sift_client.sift_types.channel import ChannelDataType
 from sift_client.sift_types.data_import import (
@@ -13,21 +14,9 @@ from sift_client.sift_types.data_import import (
 )
 
 if __name__ == "__main__":
-    load_dotenv()
-
-    grpc_uri = os.getenv("SIFT_GRPC_URI")
-    assert grpc_uri, "expected 'SIFT_GRPC_URI' environment variable to be set"
-
-    rest_uri = os.getenv("SIFT_REST_URI")
-    assert rest_uri, "expected 'SIFT_REST_URI' environment variable to be set"
-
-    apikey = os.getenv("SIFT_API_KEY")
-    assert apikey, "expected 'SIFT_API_KEY' environment variable to be set"
-
-    asset_name = os.getenv("ASSET_NAME")
-    assert asset_name, "expected 'ASSET_NAME' environment variable to be set"
-
-    client = SiftClient(api_key=apikey, grpc_url=grpc_uri, rest_url=rest_uri)
+    client = SiftClient()
+    asset_name = os.getenv("ASSET_NAME") or f"example-parquet-{uuid4().hex[:8]}"
+    path = Path(__file__).with_name("sample_data.parquet")
 
     # SCPR requires declaring the channel layout explicitly. Here the whole file
     # is one channel, so set single_channel with its name, data type, and units.
@@ -46,8 +35,9 @@ if __name__ == "__main__":
     )
 
     import_job = client.data_import.import_from_path(
-        "sample_data.parquet",
+        path,
         config=config,
     )
 
     import_job.wait_until_complete()
+    print(f"Asset name: {asset_name}")

@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 from uuid import uuid4
 
-from dotenv import load_dotenv
 from sift_client import SiftClient
 from sift_client.sift_types import (
     ChannelReference,
@@ -22,10 +21,9 @@ from sift_client.sift_types import (
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run-id", required=True, help="Run from ingestion/stream.py")
+    parser.add_argument("--run-id", required=True, help="Run with a temperature channel")
     args = parser.parse_args()
 
-    load_dotenv()
     client = SiftClient()
     run = client.runs.get(run_id=args.run_id)
     if len(run.asset_ids) != 1:

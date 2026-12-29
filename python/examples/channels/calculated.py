@@ -3,7 +3,6 @@
 import argparse
 from uuid import uuid4
 
-from dotenv import load_dotenv
 from sift_client import SiftClient
 from sift_client.sift_types import (
     CalculatedChannelCreate,
@@ -17,7 +16,6 @@ def main() -> None:
     parser.add_argument("--run-id", required=True, help="Run containing a velocity channel in m/s")
     args = parser.parse_args()
 
-    load_dotenv()
     client = SiftClient()
     velocity = client.channels.find(run=args.run_id, name="velocity")
     if velocity is None:

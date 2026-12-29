@@ -8,34 +8,24 @@ Swap sample_data.ulg for your own .ulg flight log.
 """
 
 import os
+from pathlib import Path
+from uuid import uuid4
 
-from dotenv import load_dotenv
 from sift_client import SiftClient
 
 if __name__ == "__main__":
-    load_dotenv()
-
-    grpc_uri = os.getenv("SIFT_GRPC_URI")
-    assert grpc_uri, "expected 'SIFT_GRPC_URI' environment variable to be set"
-
-    rest_uri = os.getenv("SIFT_REST_URI")
-    assert rest_uri, "expected 'SIFT_REST_URI' environment variable to be set"
-
-    apikey = os.getenv("SIFT_API_KEY")
-    assert apikey, "expected 'SIFT_API_KEY' environment variable to be set"
-
-    asset_name = os.getenv("ASSET_NAME")
-    assert asset_name, "expected 'ASSET_NAME' environment variable to be set"
-
-    client = SiftClient(api_key=apikey, grpc_url=grpc_uri, rest_url=rest_uri)
+    client = SiftClient()
+    asset_name = os.getenv("ASSET_NAME") or f"example-ulog-{uuid4().hex[:8]}"
+    path = Path(__file__).with_name("sample_data.ulg")
 
     # Auto-detect the config and import the file.
     import_job = client.data_import.import_from_path(
-        "sample_data.ulg",
+        path,
         asset=asset_name,
     )
 
     import_job.wait_until_complete()
+    print(f"Asset name: {asset_name}")
 
     # If auto-detect doesn't quite match your file, inspect the config and patch
     # it before importing. Common fixes: drop channels you don't need, rename or
@@ -44,7 +34,7 @@ if __name__ == "__main__":
     #
     # from datetime import datetime, timezone
     #
-    # config = client.data_import.detect_config("sample_data.ulg")
+    # config = client.data_import.detect_config(path)
     # print(config)  # inspect every detected channel
     #
     # # Example: import only the accelerometer channels
@@ -59,7 +49,7 @@ if __name__ == "__main__":
     # config.param_keys = ["BAT1_CAPACITY"]
     #
     # import_job = client.data_import.import_from_path(
-    #     "sample_data.ulg",
+    #     path,
     #     asset=asset_name,
     #     config=config,
     # )

@@ -5,7 +5,6 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from dotenv import load_dotenv
 from sift_client import SiftClient
 from sift_client.resources.ingestion import StreamingMode, TracingConfig
 from sift_client.sift_types import (
@@ -21,7 +20,6 @@ SAMPLES = [(0, 65), (3, 72), (6, 78), (9, 84), (12, 90), (9, 86), (6, 76), (3, 6
 
 
 async def main(asset_name: str) -> None:
-    load_dotenv()
     client = SiftClient()
     metrics = FlowConfig(
         name="vehicle_metrics",

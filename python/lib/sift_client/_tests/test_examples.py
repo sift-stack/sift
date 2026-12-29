@@ -46,15 +46,17 @@ def example(monkeypatch, mock_client):
     mock_client.reports.templates = create_autospec(ReportTemplatesAPI, instance=True)
     mock_client.rules = create_autospec(RulesAPI, instance=True)
     mock_client.runs = create_autospec(RunsAPI, instance=True)
-    monkeypatch.setattr("dotenv.load_dotenv", lambda: None)
-    monkeypatch.setattr(
-        "sift_client.SiftClient", create_autospec(SiftClient, return_value=mock_client)
-    )
+    # A CLI profile should be enough to run any example.
+    for variable in ("SIFT_GRPC_URI", "SIFT_REST_URI", "SIFT_API_KEY", "ASSET_NAME"):
+        monkeypatch.delenv(variable, raising=False)
+    client = create_autospec(SiftClient, return_value=mock_client)
+    monkeypatch.setattr("sift_client.SiftClient", client)
 
     def run(script, *args):
         path = str(EXAMPLES / script)
         monkeypatch.setattr(sys, "argv", [path, *args])
         runpy.run_path(path, run_name="__main__")
+        client.assert_called_with()
 
     return run
 
@@ -189,16 +191,25 @@ def test_report_examples(example, mock_client, script, existing):
 
 
 @pytest.mark.parametrize("script", sorted(EXAMPLES.glob("data_import/**/main.py")))
-def test_import_examples_reference_bundled_files(example, mock_client, monkeypatch, script):
-    monkeypatch.chdir(script.parent)
-    for variable in ("SIFT_GRPC_URI", "SIFT_REST_URI", "SIFT_API_KEY", "ASSET_NAME"):
-        monkeypatch.setenv(variable, "example")
+@pytest.mark.parametrize("asset_name", [None, "demo"])
+def test_import_examples_reference_bundled_files(
+    example, mock_client, monkeypatch, script, asset_name
+):
+    if asset_name:
+        monkeypatch.setenv("ASSET_NAME", asset_name)
     upload = mock_client.data_import.import_from_path
     upload.return_value = create_autospec(Job, instance=True)
     example(script)
-    assert Path(upload.call_args.args[0]).is_file()
+    path = Path(upload.call_args.args[0])
+    assert path.parent == script.parent
+    assert path.is_file()
     # Explicit layouts must serialize before the SDK can submit an import job.
     config = upload.call_args.kwargs.get("config")
     if config is not None:
         config._to_proto()
+    asset = config.asset_name if config else upload.call_args.kwargs["asset"]
+    if asset_name:
+        assert asset == asset_name
+    else:
+        assert asset.startswith("example-")
     upload.return_value.wait_until_complete.assert_called_once()
