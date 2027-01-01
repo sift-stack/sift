@@ -3678,7 +3678,7 @@ class RulesAPI:
         *,
         override_expression_validation: bool = True,
     ) -> Rule | list[Rule]:
-        """Create a new rule.
+        """Create a rule or update the rule with the same client key.
 
         Args:
             create: A RuleCreate object, a dictionary with configuration for the new rule, or a list of the previously mentioned objects.

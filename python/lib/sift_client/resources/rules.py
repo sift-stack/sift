@@ -249,7 +249,7 @@ class RulesAPIAsync(ResourceBase):
         *,
         override_expression_validation: bool = True,
     ) -> Rule | list[Rule]:
-        """Create a new rule.
+        """Create a rule or update the rule with the same client key.
 
         Args:
             create: A RuleCreate object, a dictionary with configuration for the new rule, or a list of the previously mentioned objects.
@@ -369,13 +369,6 @@ class RulesAPIAsync(ResourceBase):
         if not rules:
             return []
 
-        rule_ids: list[str | None] = []
-        for rule in rules:
-            if isinstance(rule, RuleUpdate):
-                rule_ids.append(rule.resource_id)
-            else:
-                rule_ids.append(None)
-
         # Update/create the rules.
         response = await self._low_level_client.batch_update_rules(
             rules=rules, override_expression_validation=override_expression_validation
@@ -392,17 +385,28 @@ class RulesAPIAsync(ResourceBase):
                 stacklevel=2,
             )
 
-        # Collect rule IDs from the response
-        final_rule_ids: list[str] = []
-        for rule_id in rule_ids:
-            if rule_id is not None:
-                # RuleUpdate: use the existing resource_id
-                final_rule_ids.append(rule_id)
-            else:
-                final_rule_ids.append(response.created_rule_identifiers.pop(0).rule_id)
+        # A create with an existing client key updates the rule and returns no new ID.
+        client_keys = [r.client_key for r in rules if isinstance(r, RuleCreate) and r.client_key]
+        update_ids = [r.resource_id for r in rules if isinstance(r, RuleUpdate)]
+        keyless_ids = [i.rule_id for i in response.created_rule_identifiers if not i.client_key]
+        saved = await self._low_level_client.batch_get_rules(
+            rule_ids=update_ids + keyless_ids, client_keys=client_keys
+        )
 
-        # Fetch the rules.
-        updated_rules = await self._low_level_client.batch_get_rules(rule_ids=final_rule_ids)
+        # Restore request order when the batch mixes IDs and client keys.
+        by_id = {r.id_: r for r in saved}
+        by_key = {r.client_key: r for r in saved if r.client_key}
+        created_ids = iter(keyless_ids)
+        updated_rules = []
+        for rule in rules:
+            if isinstance(rule, RuleUpdate):
+                result = by_id.get(rule.resource_id)
+            elif rule.client_key:
+                result = by_key.get(rule.client_key)
+            else:
+                result = by_id.get(next(created_ids, None))
+            if result is not None:
+                updated_rules.append(result)
         return self._apply_client_to_instances(updated_rules)
 
     async def list_rule_versions(
