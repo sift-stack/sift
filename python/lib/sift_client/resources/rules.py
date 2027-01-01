@@ -253,7 +253,10 @@ class RulesAPIAsync(ResourceBase):
 
         Reusing a `client_key` updates the same rule. Omit the key to create a
         new rule each time. To change only a few fields, use `update()`.
-        When creating new rules with and without keys, use separate calls.
+
+        Note:
+            Use separate `create()` calls for a rule with a new `client_key`
+            and an external rule.
 
         Args:
             create: A RuleCreate, a dictionary, or a sequence of either.
