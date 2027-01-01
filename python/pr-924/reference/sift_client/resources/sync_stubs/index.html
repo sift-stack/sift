@@ -34950,9 +34950,14 @@ representation of a rule using standard Python data structures and types.</p>
 
         <p>Save one or more rule definitions.</p>
 <p>Reusing a <code>client_key</code> updates the same rule. Omit the key to create a
-new rule each time. To change only a few fields, use <code>update()</code>.
-When creating new rules with and without keys, use separate calls.</p>
+new rule each time. To change only a few fields, use <code>update()</code>.</p>
 
+
+<details class="note" open>
+  <summary>Note</summary>
+  <p>Use separate <code>create()</code> calls for a rule with a new <code>client_key</code>
+and an external rule.</p>
+</details>
 
 <table>
       <thead>
