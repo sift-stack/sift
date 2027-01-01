@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
+from sift.rules.v1 import rules_pb2
 
 from sift_client.sift_types import Rule
 from sift_client.sift_types.channel import ChannelReference
@@ -55,17 +56,25 @@ def mock_rule(mock_client):
 class TestRule:
     """Unit tests for Rule model - tests properties and methods."""
 
-    def test_assets_property_calls_client(self, mock_rule, mock_client):
-        """Test that assets property calls client.assets.list_ with correct parameters."""
-        mock_client.assets.list_.return_value = []
+    @pytest.mark.parametrize(
+        ("asset_ids", "tag_ids", "expected"),
+        [
+            (["asset1"], [], "(asset_id in ['asset1'])"),
+            ([], ["tag1", "tag2"], "(tag_id in ['tag1','tag2'])"),
+            (["asset1"], ["tag1"], "(asset_id in ['asset1'] || tag_id in ['tag1'])"),
+        ],
+    )
+    def test_assets_match_asset_or_tag_ids(
+        self, mock_rule, mock_client, asset_ids, tag_ids, expected
+    ):
+        rule = mock_rule.model_copy(update={"asset_ids": asset_ids, "asset_tag_ids": tag_ids})
+        assert rule.assets is mock_client.assets.list_.return_value
+        mock_client.assets.list_.assert_called_once_with(filter_query=expected)
 
-        # Access assets property
-        _ = mock_rule.assets
-
-        # Verify client method was called with correct parameters
-        mock_client.assets.list_.assert_called_once_with(
-            asset_ids=["asset1", "asset2"], tags=["tag1"]
-        )
+    def test_no_assets_or_tags_skips_lookup(self, mock_rule, mock_client):
+        rule = mock_rule.model_copy(update={"asset_ids": [], "asset_tag_ids": []})
+        assert rule.assets == []
+        mock_client.assets.list_.assert_not_called()
 
     def test_update_calls_client_and_updates_self(self, mock_rule, mock_client):
         """Test that update() calls client.rules.update and calls _update."""
@@ -147,6 +156,40 @@ class TestRule:
             mock_update.assert_called_once_with(unarchived_rule)
             # Verify it returns self
             assert result is mock_rule
+
+
+class TestRuleRead:
+    def test_no_conditions(self):
+        rule = Rule._from_proto(rules_pb2.Rule())
+
+        assert rule.expression is None
+        assert rule.channel_references is None
+        assert rule.action is None
+
+    def test_no_actions_keeps_expression(self):
+        proto = rules_pb2.Rule()
+        calculation = proto.conditions.add().expression.calculated_channel
+        calculation.expression = "$1 > 0"
+        calculation.channel_references["$1"].name = "temperature"
+
+        rule = Rule._from_proto(proto)
+
+        assert rule.expression == "$1 > 0"
+        assert rule.channel_references is not None
+        assert rule.channel_references[0].channel_identifier == "temperature"
+        assert rule.action is None
+
+    def test_notification_preserves_recipients(self):
+        proto = rules_pb2.Rule()
+        action = proto.conditions.add().actions.add(action_type=rules_pb2.ActionKind.NOTIFICATION)
+        action.configuration.notification.recipient_user_ids.extend(["user-1", "user-2"])
+
+        notification = Rule._from_proto(proto).action
+
+        assert notification is not None
+        assert notification.action_type == RuleActionType.NOTIFICATION
+        assert notification.recipient_user_ids == ["user-1", "user-2"]
+        assert notification._to_update_request().configuration == action.configuration
 
 
 class TestRuleChannelReferenceSerialization:

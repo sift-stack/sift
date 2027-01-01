@@ -3776,7 +3776,7 @@ class RulesAPI:
             order_by: Field and direction to order results by.
             limit: Maximum number of rules to return. If None, returns all matches.
             page_size: Number of results to fetch per request. Lower this if you hit gRPC
-                message size limits on responses. If None, defaults to `limit`.
+                message size limits on responses. If None, uses the SDK default.
 
         Returns:
             A list of Rules that matches the filter.
@@ -3804,7 +3804,7 @@ class RulesAPI:
             filter_query: Raw CEL filter (fields: rule_version_id, user_notes, change_message).
             limit: Maximum number of versions to return. If None, returns all matches.
             page_size: Number of results to fetch per request. Lower this if you hit gRPC
-                message size limits on responses. If None, defaults to `limit`.
+                message size limits on responses. If None, uses the SDK default.
 
         Returns:
             A list of RuleVersion objects matching the filters, ordered by newest versions first.

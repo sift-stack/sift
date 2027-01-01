@@ -112,7 +112,7 @@ class RulesAPIAsync(ResourceBase):
             order_by: Field and direction to order results by.
             limit: Maximum number of rules to return. If None, returns all matches.
             page_size: Number of results to fetch per request. Lower this if you hit gRPC
-                message size limits on responses. If None, defaults to `limit`.
+                message size limits on responses. If None, uses the SDK default.
 
         Returns:
             A list of Rules that matches the filter.
@@ -151,7 +151,7 @@ class RulesAPIAsync(ResourceBase):
             filter_query=query_filter,
             order_by=order_by,
             max_results=limit,
-            page_size=page_size if page_size is not None else limit,
+            **({"page_size": page_size} if page_size is not None else {}),
         )
         return self._apply_client_to_instances(rules)
 
@@ -430,7 +430,7 @@ class RulesAPIAsync(ResourceBase):
             filter_query: Raw CEL filter (fields: rule_version_id, user_notes, change_message).
             limit: Maximum number of versions to return. If None, returns all matches.
             page_size: Number of results to fetch per request. Lower this if you hit gRPC
-                message size limits on responses. If None, defaults to `limit`.
+                message size limits on responses. If None, uses the SDK default.
 
         Returns:
             A list of RuleVersion objects matching the filters, ordered by newest versions first.
@@ -455,7 +455,7 @@ class RulesAPIAsync(ResourceBase):
             rule_id=rule_id,
             filter_query=query_filter,
             max_results=limit,
-            page_size=page_size if page_size is not None else limit,
+            **({"page_size": page_size} if page_size is not None else {}),
         )
 
     async def get_rule_version(self, rule_version: RuleVersion | str) -> Rule:
