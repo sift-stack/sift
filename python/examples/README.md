@@ -7,10 +7,16 @@ the top of its script.
 
 <!-- --8<-- [start:install] -->
 
-Install the SDK with the streaming and file import extras.
+If you still use `sift_py`, keep v0.29.1 when installing the streaming and file import extras.
 
 ```sh
-python -m pip install --upgrade 'sift-stack-py[sift-stream,file-imports]'
+python -m pip install "sift-stack-py[sift-stream,file-imports]==0.29.1"
+```
+
+Otherwise, install the SDK with the same extras.
+
+```sh
+python -m pip install "sift-stack-py[sift-stream,file-imports]>=0.29.1"
 ```
 
 <!-- --8<-- [end:install] -->

@@ -226,7 +226,10 @@ from sift_client.sift_types import RuleUpdate
 rule = client.rules.update(rule, RuleUpdate(description="Review intervals above 80 °C."))
 ```
 
-**New rule** — Reusing a `rule_client_key` updates the existing rule.
+**New rule** — Set `new_rule_client_key` to an unused key. Reusing a key with
+`create()` can clear contextual channels and annotation tags. Use `update()`
+for partial edits.
+
 Resolve `asset_names` and `tag_names` to `asset_ids` and `asset_tag_ids`,
 including the telemetry asset.
 
@@ -236,7 +239,7 @@ from sift_client.sift_types import ChannelReference, RuleAction, RuleAnnotationT
 draft = RuleCreate(
     name="High temperature",
     description="Review intervals above 80 °C.",
-    client_key=rule_client_key,
+    client_key=new_rule_client_key,
     asset_ids=asset_ids,
     asset_tag_ids=asset_tag_ids,
     evaluate_on_live_data=is_live_evaluation_enabled,

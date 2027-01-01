@@ -20,6 +20,7 @@ def test_find_sift_py_suggests_replacements_without_running_code(tmp_path: Path)
             "raise RuntimeError('must not run')\n"
         ),
         "config.pyi": "from sift_py.ingestion.config.yaml import load",
+        "ros.py": "from sift_py.data_import.rosbags import RosbagsUploadService",
         "analysis.ipynb": json.dumps(
             {
                 "cells": [
@@ -48,7 +49,11 @@ def test_find_sift_py_suggests_replacements_without_running_code(tmp_path: Path)
     assert "main.py:2: sift_py.data -> client.channels.get_data()" in result.stdout
     assert "config.pyi:1: sift_py.ingestion.config.yaml.load -> yaml.safe_load()" in result.stdout
     assert "analysis.ipynb:cell 2:1: sift_py.report -> client.reports" in result.stdout
-    assert len(result.stdout.splitlines()) == 5
+    assert (
+        "ros.py:1: sift_py.data_import.rosbags.RosbagsUploadService -> "
+        "convert ROS bags to MCAP, then use client.data_import.import_from_path()"
+    ) in result.stdout
+    assert len(result.stdout.splitlines()) == 6
     assert "bad.py:1: skipped" in result.stderr
     assert all((tmp_path / name).read_text() == source for name, source in files.items())
 

@@ -13,6 +13,9 @@ REPLACEMENTS = {
     "sift_py.calculated_channels": "client.calculated_channels",
     "sift_py.data": "client.channels.get_data() or client.data_export.export()",
     "sift_py.data_import": "client.data_import.import_from_path()",
+    "sift_py.data_import.rosbags": (
+        "convert ROS bags to MCAP, then use client.data_import.import_from_path()"
+    ),
     "sift_py.error": "sift_client.errors",
     "sift_py.file_attachment": "client.file_attachments",
     "sift_py.grpc": "client.grpc_client.get_stub()",
