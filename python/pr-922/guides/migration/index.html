@@ -1603,15 +1603,17 @@ replaces the previous selection.</p>
 </span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>
 </span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="n">rule</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">rules</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">rule</span><span class="p">,</span> <span class="n">RuleUpdate</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="s2">&quot;Review intervals above 80 °C.&quot;</span><span class="p">))</span>
 </span></code></pre></div>
-<p><strong>New rule</strong> — Reusing a <code>rule_client_key</code> updates the existing rule.
-Resolve <code>asset_names</code> and <code>tag_names</code> to <code>asset_ids</code> and <code>asset_tag_ids</code>,
+<p><strong>New rule</strong> — Set <code>new_rule_client_key</code> to an unused key. Reusing a key with
+<code>create()</code> can clear contextual channels and annotation tags. Use <code>update()</code>
+for partial edits.</p>
+<p>Resolve <code>asset_names</code> and <code>tag_names</code> to <code>asset_ids</code> and <code>asset_tag_ids</code>,
 including the telemetry asset.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">sift_client.sift_types</span><span class="w"> </span><span class="kn">import</span> <span class="n">ChannelReference</span><span class="p">,</span> <span class="n">RuleAction</span><span class="p">,</span> <span class="n">RuleAnnotationType</span><span class="p">,</span> <span class="n">RuleCreate</span>
 </span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>
 </span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="n">draft</span> <span class="o">=</span> <span class="n">RuleCreate</span><span class="p">(</span>
 </span><span id="__span-11-4"><a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">&quot;High temperature&quot;</span><span class="p">,</span>
 </span><span id="__span-11-5"><a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a>    <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Review intervals above 80 °C.&quot;</span><span class="p">,</span>
-</span><span id="__span-11-6"><a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a>    <span class="n">client_key</span><span class="o">=</span><span class="n">rule_client_key</span><span class="p">,</span>
+</span><span id="__span-11-6"><a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a>    <span class="n">client_key</span><span class="o">=</span><span class="n">new_rule_client_key</span><span class="p">,</span>
 </span><span id="__span-11-7"><a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a>    <span class="n">asset_ids</span><span class="o">=</span><span class="n">asset_ids</span><span class="p">,</span>
 </span><span id="__span-11-8"><a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a>    <span class="n">asset_tag_ids</span><span class="o">=</span><span class="n">asset_tag_ids</span><span class="p">,</span>
 </span><span id="__span-11-9"><a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a>    <span class="n">evaluate_on_live_data</span><span class="o">=</span><span class="n">is_live_evaluation_enabled</span><span class="p">,</span>

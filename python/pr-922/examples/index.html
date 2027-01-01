@@ -1277,8 +1277,11 @@ You're not viewing the latest version.
 <p>Each example shows one <code>sift_client</code> task. The pages include the full Python
 scripts, which also run in CI with a mocked client.</p>
 <h2 id="setup">Setup<a class="headerlink" href="#setup" title="Permanent link">&para;</a></h2>
-<p>Install the SDK with the streaming and file import extras.</p>
-<div class="language-sh highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>--upgrade<span class="w"> </span><span class="s1">&#39;sift-stack-py[sift-stream,file-imports]&#39;</span>
+<p>If you still use <code>sift_py</code>, keep v0.29.1 when installing the streaming and file import extras.</p>
+<div class="language-sh highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">&quot;sift-stack-py[sift-stream,file-imports]==0.29.1&quot;</span>
+</span></code></pre></div>
+<p>Otherwise, install the SDK with the same extras.</p>
+<div class="language-sh highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">&quot;sift-stack-py[sift-stream,file-imports]&gt;=0.29.1&quot;</span>
 </span></code></pre></div>
 <p><code>SiftClient()</code> reads credentials from your <a href="../guides/credentials/">CLI profile or environment variables</a>.
 The examples can create assets, runs, calculated channels, rules, templates
@@ -1288,7 +1291,7 @@ and reports in your organization.</p>
 Edit the constants at the top of the script. From the archive's <code>python/</code>
 directory, run <code>python</code> followed by the path shown above the code.
 This command streams sample telemetry.</p>
-<div class="language-sh highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>python<span class="w"> </span>examples/ingestion/stream.py
+<div class="language-sh highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>python<span class="w"> </span>examples/ingestion/stream.py
 </span></code></pre></div>
 <h2 id="choose-an-example">Choose an example<a class="headerlink" href="#choose-an-example" title="Permanent link">&para;</a></h2>
 <p>The <a href="basic/">client tour</a> introduces assets, runs and channels in a notebook.
