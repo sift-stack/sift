@@ -26,6 +26,18 @@ def test_find_sift_py_suggests_replacements_without_running_code(tmp_path: Path)
                 "cells": [
                     {"cell_type": "markdown", "source": ["import sift_py.grpc"]},
                     {"cell_type": "code", "source": ["import sift_py.report"]},
+                    {
+                        "cell_type": "code",
+                        "source": [
+                            "%pip install sift-stack-py\n",
+                            "from sift_py import asset\n",
+                            "!ls\n",
+                            "import sift_py.tag\n",
+                        ],
+                    },
+                    {"cell_type": "code", "source": "if ready:\n    !ls\nimport sift_py.grpc"},
+                    {"cell_type": "code", "source": "%%bash\nimport sift_py.rest"},
+                    {"cell_type": "code", "source": "%pip list\nif ("},
                 ]
             }
         ),
@@ -49,11 +61,16 @@ def test_find_sift_py_suggests_replacements_without_running_code(tmp_path: Path)
     assert "main.py:2: sift_py.data -> client.channels.get_data()" in result.stdout
     assert "config.pyi:1: sift_py.ingestion.config.yaml.load -> yaml.safe_load()" in result.stdout
     assert "analysis.ipynb:cell 2:1: sift_py.report -> client.reports" in result.stdout
+    assert "analysis.ipynb:cell 3:2: sift_py.asset -> client.assets" in result.stdout
+    assert "analysis.ipynb:cell 3:4: sift_py.tag -> client.tags" in result.stdout
+    assert "analysis.ipynb:cell 4:3: sift_py.grpc -> client.grpc_client.get_stub()" in result.stdout
+    assert "analysis.ipynb:cell 5:1: skipped" in result.stderr
+    assert "analysis.ipynb:cell 6:2: skipped" in result.stderr
     assert (
         "ros.py:1: sift_py.data_import.rosbags.RosbagsUploadService -> "
         "convert ROS bags to MCAP, then use client.data_import.import_from_path()"
     ) in result.stdout
-    assert len(result.stdout.splitlines()) == 6
+    assert len(result.stdout.splitlines()) == 9
     assert "bad.py:1: skipped" in result.stderr
     assert all((tmp_path / name).read_text() == source for name, source in files.items())
 
