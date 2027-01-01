@@ -2553,7 +2553,7 @@ representation of a rule using standard Python data structures and types.</p>
    (sift_client.resources.rules.RulesAPIAsync.create)" href="#sift_client.resources.rules.RulesAPIAsync.create">create</a></code></td>
               <td class="doc-function-details">
                 <div class="doc-md-description">
-                  <p>Create a rule or update the rule with the same client key.</p>
+                  <p>Save one or more rule definitions.</p>
                 </div>
               </td>
             </tr>
@@ -2566,7 +2566,7 @@ representation of a rule using standard Python data structures and types.</p>
    (sift_client.resources.rules.RulesAPIAsync.update)" href="#sift_client.resources.rules.RulesAPIAsync.update">update</a></code></td>
               <td class="doc-function-details">
                 <div class="doc-md-description">
-                  <p>Update a Rule.</p>
+                  <p>Change only the supplied fields of a saved rule.</p>
                 </div>
               </td>
             </tr>
@@ -2605,7 +2605,7 @@ representation of a rule using standard Python data structures and types.</p>
    (sift_client.resources.rules.RulesAPIAsync.batch_update_or_create_rules)" href="#sift_client.resources.rules.RulesAPIAsync.batch_update_or_create_rules">batch_update_or_create_rules</a></code></td>
               <td class="doc-function-details">
                 <div class="doc-md-description">
-                  <p>Batch update or create multiple rules.</p>
+                  <p>Save full rule definitions and partial updates in one request.</p>
                 </div>
               </td>
             </tr>
@@ -3878,7 +3878,10 @@ or a draft has no asset or tag selection.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Create a rule or update the rule with the same client key.</p>
+        <p>Save one or more rule definitions.</p>
+<p>Reusing a <code>client_key</code> updates the same rule. Omit the key to create a
+new rule each time. To change only a few fields, use <code>update()</code>.
+When creating new rules with and without keys, use separate calls.</p>
 
 
 <table>
@@ -3895,7 +3898,7 @@ or a draft has no asset or tag selection.</p>
             </td>
             <td class="doc-param-details">
               <div class="doc-md-description">
-                <p>A RuleCreate object, a dictionary with configuration for the new rule, or a list of the previously mentioned objects.</p>
+                <p>A RuleCreate, a dictionary, or a sequence of either.</p>
               </div>
               <p>
                   <span class="doc-param-annotation">
@@ -3921,7 +3924,7 @@ or a draft has no asset or tag selection.</p>
             </td>
             <td class="doc-param-details">
               <div class="doc-md-description">
-                <p>When true, the rule will be created even if the expression is invalid.</p>
+                <p>Allow saving rules with expression errors.</p>
               </div>
               <p>
                   <span class="doc-param-annotation">
@@ -3955,7 +3958,7 @@ or a draft has no asset or tag selection.</p>
             </td>
             <td class="doc-warns-details">
               <div class="doc-md-description">
-                <p>If not all rules are created.</p>
+                <p>If fewer rules are returned than requested.</p>
               </div>
             </td>
           </tr>
@@ -3989,7 +3992,29 @@ or a draft has no asset or tag selection.</p>
             </td>
             <td class="doc-returns-details">
               <div class="doc-md-description">
-                <p>The created Rule (if a single dictionary or RuleCreate was provided) otherwise a list of the created rules.</p>
+                <p>One Rule for a single definition, or a list in input order for a</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <span class="doc-returns-annotation">
+                    <code><a class="autorefs autorefs-internal" title="            Rule
+
+
+  
+      pydantic-model
+   (sift_client.sift_types.rule.Rule)" href="../../sift_types/rule/#sift_client.sift_types.rule.Rule">Rule</a> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="            Rule
+
+
+  
+      pydantic-model
+   (sift_client.sift_types.rule.Rule)" href="../../sift_types/rule/#sift_client.sift_types.rule.Rule">Rule</a>]</code>
+                </span>
+            </td>
+            <td class="doc-returns-details">
+              <div class="doc-md-description">
+                <p>sequence, even if the sequence contains only one definition.</p>
               </div>
             </td>
           </tr>
@@ -4038,7 +4063,10 @@ or a draft has no asset or tag selection.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Update a Rule.</p>
+        <p>Change only the supplied fields of a saved rule.</p>
+<p>For example, <code>client.rules.update(rule, {"description": "New description"})</code>
+keeps the existing action, channels, asset selection, and metadata.
+The service does not allow edits to external rules.</p>
 
 
 <table>
@@ -4376,7 +4404,8 @@ or a draft has no asset or tag selection.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Batch update or create multiple rules.</p>
+        <p>Save full rule definitions and partial updates in one request.</p>
+<p>When creating new rules with and without keys, use separate calls.</p>
 
 
 <table>
@@ -4393,7 +4422,8 @@ or a draft has no asset or tag selection.</p>
             </td>
             <td class="doc-param-details">
               <div class="doc-md-description">
-                <p>List of rule creates or updates to apply. RuleUpdate objects must have resource_id set.</p>
+                <p>RuleCreate definitions and RuleUpdate changes. Set
+<code>update.resource_id = rule.id_</code> for each partial update.</p>
               </div>
               <p>
                   <span class="doc-param-annotation">
@@ -4419,7 +4449,7 @@ or a draft has no asset or tag selection.</p>
             </td>
             <td class="doc-param-details">
               <div class="doc-md-description">
-                <p>When true, the rules will be created even if the expressions are invalid.</p>
+                <p>Allow saving rules with expression errors.</p>
               </div>
               <p>
                   <span class="doc-param-annotation">
@@ -4482,7 +4512,7 @@ or a draft has no asset or tag selection.</p>
             </td>
             <td class="doc-returns-details">
               <div class="doc-md-description">
-                <p>List of updated or created Rules.</p>
+                <p>The saved rules in input order.</p>
               </div>
             </td>
           </tr>
@@ -4506,7 +4536,7 @@ or a draft has no asset or tag selection.</p>
             </td>
             <td class="doc-raises-details">
               <div class="doc-md-description">
-                <p>If the update/create fails or if not all rules were updated/created.</p>
+                <p>If validation fails or an update has no matching rule.</p>
               </div>
             </td>
           </tr>

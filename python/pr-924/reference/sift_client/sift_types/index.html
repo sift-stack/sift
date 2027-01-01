@@ -35531,7 +35531,7 @@ internal state with the updated values from the API.</p>
    (sift_client.sift_types.Rule)" href="#sift_client.sift_types.Rule">Rule</a></code></td>
             <td class="doc-class-details">
               <div class="doc-md-description">
-                <p>Model of the Sift Rule.</p>
+                <p>A saved rule.</p>
               </div>
             </td>
           </tr>
@@ -35544,7 +35544,7 @@ internal state with the updated values from the API.</p>
    (sift_client.sift_types.RuleAction)" href="#sift_client.sift_types.RuleAction">RuleAction</a></code></td>
             <td class="doc-class-details">
               <div class="doc-md-description">
-                <p>Model of a Rule Action.</p>
+                <p>An action to take when a rule is violated.</p>
               </div>
             </td>
           </tr>
@@ -35573,7 +35573,7 @@ internal state with the updated values from the API.</p>
    (sift_client.sift_types.RuleCreate)" href="#sift_client.sift_types.RuleCreate">RuleCreate</a></code></td>
             <td class="doc-class-details">
               <div class="doc-md-description">
-                <p>Model for creating a new Rule.</p>
+                <p>A full rule definition for <code>client.rules.create()</code>.</p>
               </div>
             </td>
           </tr>
@@ -35612,7 +35612,7 @@ internal state with the updated values from the API.</p>
    (sift_client.sift_types.RuleUpdate)" href="#sift_client.sift_types.RuleUpdate">RuleUpdate</a></code></td>
             <td class="doc-class-details">
               <div class="doc-md-description">
-                <p>Model of the Rule fields that can be updated.</p>
+                <p>A partial rule update. Omit fields to keep their current values.</p>
               </div>
             </td>
           </tr>
@@ -68731,7 +68731,9 @@ replaces the full set on each resource.</p>
             <p class="doc doc-class-bases">
               Bases: <code><span title="sift_client.sift_types._base.BaseType">BaseType</span>[<span title="sift.rules.v1.rules_pb2.Rule">Rule</span>, &#39;Rule&#39;]</code></p>
 
-        <p>Model of the Sift Rule.</p>
+        <p>A saved rule.</p>
+<p><code>expression</code> and <code>channel_references</code> describe the first condition.
+<code>action</code> is its first action. These values can be <code>None</code> when absent.</p>
 
     
 
@@ -69828,7 +69830,7 @@ replaces the full set on each resource.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Update the Rule.</p>
+        <p>Change the supplied fields in place and return this rule.</p>
 
 
 <table>
@@ -69965,7 +69967,9 @@ replaces the full set on each resource.</p>
             <p class="doc doc-class-bases">
               Bases: <code><span title="sift_client.sift_types._base.BaseType">BaseType</span>[<span title="sift.rules.v1.rules_pb2.RuleAction">RuleAction</span>, &#39;RuleAction&#39;]</code></p>
 
-        <p>Model of a Rule Action.</p>
+        <p>An action to take when a rule is violated.</p>
+<p>Use <code>RuleAction.annotation()</code> or <code>RuleAction.webhook()</code> for new rules.
+For existing notification actions, <code>recipient_user_ids</code> lists the recipients.</p>
 
     
 
@@ -71489,10 +71493,10 @@ replaces the full set on each resource.</p>
       pydantic-model
    (sift_client.sift_types.rule.RuleCreateUpdateBase)" href="rule/#sift_client.sift_types.rule.RuleCreateUpdateBase">RuleCreateUpdateBase</a></code>, <code><span title="sift_client.sift_types._base.ModelCreate">ModelCreate</span>[<span title="sift.rules.v1.rules_pb2.CreateRuleRequest">CreateRuleRequest</span>]</code></p>
 
-        <p>Model for creating a new Rule.</p>
-<p>Note:
-- asset_ids applies this rule to those assets.
-- asset_tag_ids applies this rule to assets with those tags.</p>
+        <p>A full rule definition for <code>client.rules.create()</code>.</p>
+<p>Set <code>client_key</code> to reuse a rule across calls. Leave it unset for
+external rules. The rule applies to each asset in <code>asset_ids</code> and
+every asset with any tag in <code>asset_tag_ids</code>.</p>
 
     
 
@@ -72370,17 +72374,11 @@ from <code>annotations</code> when a response is too large.</p>
       pydantic-model
    (sift_client.sift_types.rule.RuleCreateUpdateBase)" href="rule/#sift_client.sift_types.rule.RuleCreateUpdateBase">RuleCreateUpdateBase</a></code>, <code><span title="sift_client.sift_types._base.ModelUpdate">ModelUpdate</span>[<span title="sift.rules.v1.rules_pb2.Rule">Rule</span>]</code></p>
 
-        <p>Model of the Rule fields that can be updated.</p>
+        <p>A partial rule update. Omit fields to keep their current values.</p>
+<p>For example, <code>RuleUpdate(description="New description")</code> only changes
+the description. Use <code>contextual_channels=[]</code> to clear the channels
+shown alongside annotations.</p>
 
-
-<details class="note" open>
-  <summary>Note</summary>
-  <ul>
-<li>assets applies this rule to those assets.</li>
-<li>asset_tags applies this rule to assets with those tags.</li>
-<li>contextual_channels are shown by UI to give context when viewing an annotation, but are not part of rule evaluation.</li>
-</ul>
-</details>
     
 
         <p>Fields:</p>
