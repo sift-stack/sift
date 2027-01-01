@@ -2342,6 +2342,17 @@ You're not viewing the latest version.
 </li>
         
           <li class="md-nav__item">
+  <a href="#sift_client.sift_types.rule.RuleActionType.NOTIFICATION" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;NOTIFICATION
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#sift_client.sift_types.rule.RuleActionType.ANNOTATION" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2611,6 +2622,17 @@ You're not viewing the latest version.
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;webhook_id
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#sift_client.sift_types.rule.RuleAction.recipient_user_ids" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;recipient_user_ids
       
     </span>
   </a>
@@ -4415,6 +4437,17 @@ You're not viewing the latest version.
 </li>
         
           <li class="md-nav__item">
+  <a href="#sift_client.sift_types.rule.RuleActionType.NOTIFICATION" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;NOTIFICATION
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#sift_client.sift_types.rule.RuleActionType.ANNOTATION" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4684,6 +4717,17 @@ You're not viewing the latest version.
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;webhook_id
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#sift_client.sift_types.rule.RuleAction.recipient_user_ids" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;recipient_user_ids
       
     </span>
   </a>
@@ -6013,7 +6057,7 @@ You're not viewing the latest version.
 
     <div class="doc doc-contents ">
 
-        <p>Get the assets that this rule applies to.</p>
+        <p>Get assets selected directly or through any of the rule's tags.</p>
 
     </div>
 
@@ -8118,6 +8162,22 @@ You're not viewing the latest version.
             </td>
           </tr>
           <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="            NOTIFICATION
+
+
+  
+      class-attribute
+      instance-attribute
+   (sift_client.sift_types.rule.RuleActionType.NOTIFICATION)" href="#sift_client.sift_types.rule.RuleActionType.NOTIFICATION">NOTIFICATION</a></code></td>
+            <td class="doc-attribute-details">
+              <div class="doc-md-description">
+                
+              </div>
+              <p>
+              </p>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
             <td><code><a class="autorefs autorefs-internal" title="            ANNOTATION
 
 
@@ -8178,6 +8238,29 @@ You're not viewing the latest version.
 
 <a href="#sift_client.sift_types.rule.RuleActionType.UNSPECIFIED" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">UNSPECIFIED</span> <span class="o">=</span> <span class="n"><span title="sift.rules.v1.rules_pb2.ActionKind.ACTION_KIND_UNSPECIFIED">ACTION_KIND_UNSPECIFIED</span></span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="sift_client.sift_types.rule.RuleActionType.NOTIFICATION" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code>            <span class="doc doc-object-name doc-attribute-name">NOTIFICATION</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#sift_client.sift_types.rule.RuleActionType.NOTIFICATION" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">NOTIFICATION</span> <span class="o">=</span> <span class="n"><span title="sift.rules.v1.rules_pb2.ActionKind.NOTIFICATION">NOTIFICATION</span></span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
@@ -8893,6 +8976,15 @@ You're not viewing the latest version.
       pydantic-model
    (sift_client.sift_types.webhook.Webhook)" href="../webhook/#sift_client.sift_types.webhook.Webhook">Webhook</a> | None</code>)
             </li>
+            <li>
+              <code><a class="autorefs autorefs-internal" title="            recipient_user_ids
+
+
+  
+      pydantic-field
+   (sift_client.sift_types.rule.RuleAction.recipient_user_ids)" href="#sift_client.sift_types.rule.RuleAction.recipient_user_ids">recipient_user_ids</a></code>
+                (<code><span title="list">list</span>[<span title="str">str</span>] | None</code>)
+            </li>
         </ul>
 
         <p>Validators:</p>
@@ -9157,6 +9249,28 @@ You're not viewing the latest version.
   
       pydantic-model
    (sift_client.sift_types.webhook.Webhook)" href="../webhook/#sift_client.sift_types.webhook.Webhook">Webhook</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="sift_client.sift_types.rule.RuleAction.recipient_user_ids" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code>            <span class="doc doc-object-name doc-attribute-name">recipient_user_ids</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-pydantic-field"><code>pydantic-field</code></small>
+  </span>
+
+<a href="#sift_client.sift_types.rule.RuleAction.recipient_user_ids" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">recipient_user_ids</span><span class="p">:</span> <span class="n"><span title="list">list</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 </span></code></pre></div>
 
     <div class="doc doc-contents ">
