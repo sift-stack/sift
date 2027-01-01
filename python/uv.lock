@@ -1979,6 +1979,18 @@ wheels = [
 ]
 
 [[package]]
+name = "mkdocs-redirects"
+version = "1.2.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "mkdocs" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f1/a8/6d44a6cf07e969c7420cb36ab287b0669da636a2044de38a7d2208d5a758/mkdocs_redirects-1.2.2.tar.gz", hash = "sha256:3094981b42ffab29313c2c1b8ac3969861109f58b2dd58c45fc81cd44bfa0095", size = 7162, upload-time = "2024-11-07T14:57:21.109Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c4/ec/38443b1f2a3821bbcb24e46cd8ba979154417794d54baf949fefde1c2146/mkdocs_redirects-1.2.2-py3-none-any.whl", hash = "sha256:7dbfa5647b79a3589da4401403d69494bd1f4ad03b9c15136720367e1f340ed5", size = 6142, upload-time = "2024-11-07T14:57:19.143Z" },
+]
+
+[[package]]
 name = "mkdocstrings"
 version = "1.0.3"
 source = { registry = "https://pypi.org/simple" }
@@ -4561,6 +4573,7 @@ docs = [
     { name = "mkdocs-include-markdown-plugin", marker = "python_full_version >= '3.10'" },
     { name = "mkdocs-jupyter", marker = "python_full_version >= '3.10'" },
     { name = "mkdocs-material", marker = "python_full_version >= '3.10'" },
+    { name = "mkdocs-redirects", marker = "python_full_version >= '3.10'" },
     { name = "mkdocstrings", extra = ["python"], marker = "python_full_version >= '3.10'" },
 ]
 docs-build = [
@@ -4579,6 +4592,7 @@ docs-build = [
     { name = "mkdocs-include-markdown-plugin", marker = "python_full_version >= '3.10'" },
     { name = "mkdocs-jupyter", marker = "python_full_version >= '3.10'" },
     { name = "mkdocs-material", marker = "python_full_version >= '3.10'" },
+    { name = "mkdocs-redirects", marker = "python_full_version >= '3.10'" },
     { name = "mkdocstrings", extra = ["python"], marker = "python_full_version >= '3.10'" },
     { name = "mypy" },
     { name = "nptdms" },
@@ -4699,6 +4713,8 @@ requires-dist = [
     { name = "mkdocs-jupyter", marker = "python_full_version >= '3.10' and extra == 'docs-build'", specifier = "==0.25.1" },
     { name = "mkdocs-material", marker = "python_full_version >= '3.10' and extra == 'docs'", specifier = "==9.7.5" },
     { name = "mkdocs-material", marker = "python_full_version >= '3.10' and extra == 'docs-build'", specifier = "==9.7.5" },
+    { name = "mkdocs-redirects", marker = "python_full_version >= '3.10' and extra == 'docs'", specifier = "==1.2.2" },
+    { name = "mkdocs-redirects", marker = "python_full_version >= '3.10' and extra == 'docs-build'", specifier = "==1.2.2" },
     { name = "mkdocstrings", extras = ["python"], marker = "python_full_version >= '3.10' and extra == 'docs'", specifier = "==1.0.3" },
     { name = "mkdocstrings", extras = ["python"], marker = "python_full_version >= '3.10' and extra == 'docs-build'", specifier = "==1.0.3" },
     { name = "mypy", marker = "extra == 'dev'", specifier = "==1.10.0" },

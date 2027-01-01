@@ -2,7 +2,7 @@
 !!! warning "Deprecation Warning"
     `sift_py` was deprecated in **v0.10.0** and will be removed in **v0.30.0**.
     Follow the [migration guide](../../guides/migration.md) to switch to `sift_client`.
-    To keep using `sift_py`, pin `sift-stack-py<0.30`.
+    To use both clients, pin `sift-stack-py>=0.29.1,<0.30`.
 
 `sift_py` is a Python module built on top of Sift's protocol buffers to ergonomically interface with
 Sift's gRPC API, especially with regard to data ingestion and and rule evaluation. If there are any
@@ -922,8 +922,8 @@ import warnings
 
 warnings.warn(
     "sift_py was deprecated in v0.10.0 and will be removed in v0.30.0. "
-    "To keep using sift_py, pin 'sift-stack-py<0.30'. "
-    "See the sift_client migration guide at https://sift-stack.github.io/sift/python/latest/guides/migration/",
+    "To use both clients, pin 'sift-stack-py>=0.29.1,<0.30'. "
+    "See the sift_client migration guide at https://sift-stack.github.io/sift/python/v0.29.1/guides/migration/",
     category=FutureWarning,
     stacklevel=2,
 )

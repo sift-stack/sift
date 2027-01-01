@@ -9,8 +9,8 @@ Check out the [repository](https://github.com/sift-stack/sift) for a list of all
 
 !!! warning "Migrating from `sift_py`?"
 
-    v0.30.0 removed `sift_py`. Follow the [migration guide](guides/migration.md)
-    to switch to `sift_client`. Pin `sift-stack-py<0.30` while you migrate.
+    v0.30.0 removes `sift_py`. Follow the [migration guide](guides/migration.md)
+    to switch to `sift_client`. Pin `sift-stack-py>=0.29.1,<0.30` while you migrate.
 
 To install the Sift Python library:
 

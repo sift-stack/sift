@@ -1,30 +1,35 @@
 # Migrate from `sift_py` to `sift_client`
 
-**`sift-stack-py` v0.30.0 removed `sift_py`.** If an existing script fails to
-import `sift_py`, reinstall v0.29.0 in the script's environment.
+**`sift-stack-py` v0.30.0 removes `sift_py`.** To run both clients while you
+migrate, install v0.29.1 in your script's environment.
 
 ```bash
-python -m pip install "sift-stack-py==0.29.0"
+python -m pip install "sift-stack-py==0.29.1"
 ```
 
-Pin `sift-stack-py<0.30` while migrating. Keep any extras you use, such as
-`sift-stack-py[sift-stream]`. Use the [v0.29.0 API reference](https://sift-stack.github.io/sift/python/v0.29.0/reference/sift_py/)
-for the **before** snippets and the current SDK for the **after** snippets.
+Pin `sift-stack-py>=0.29.1,<0.30` while migrating. Keep any extras you use,
+such as `sift-stack-py[sift-stream]`. See the [legacy API reference](https://sift-stack.github.io/sift/python/v0.29.0/reference/sift_py/)
+for the **before** snippets.
 
 ## Migration checklist
 
-1. Find legacy imports and check the YAML files those callers load.
+1. Save [find_sift_py.py](find_sift_py.py) and run it from your project root.
+   It lists imports in Python files, stubs and notebooks with suggested replacements.
+   It uses only the Python standard library and never runs or edits your code.
 
     ```bash
-    rg -n '\bsift_py\b' -g '*.py' -g '*.pyi' -g '*.ipynb'
+    python -I find_sift_py.py .
     ```
+
+    Check the YAML files those callers load. For dynamic imports, search for
+    `sift_py` in your editor or with [ripgrep](https://github.com/BurntSushi/ripgrep#installation).
 
 2. [Map each module](#find-your-module) and migrate one workflow at a time.
    Keep the same run IDs, client keys, channel names and units.
-3. Run offline tests first. In a test organization, compare timestamps, values
-   and rule summaries from both clients on the same recorded run.
-4. Once the results match and no code imports `sift_py`, replace the temporary
-   pin with v0.30, update your lockfile if you use one, and rerun the tests.
+3. Run offline tests first. Compare timestamps, values and rule summaries
+   from both clients on the same recorded run.
+4. Once the results match and no code imports `sift_py`, upgrade to v0.30.
+   Update your dependency pin and lockfile, then rerun the tests.
 
     ```bash
     python -m pip install --upgrade "sift-stack-py~=0.30.0"
@@ -36,7 +41,7 @@ If you're using a coding agent, give it this guide and the files to migrate.
 Migrate the selected files from sift_py to sift_client. Preserve
 IDs, client keys, units and rule settings. Run offline tests only. Report
 remaining sift_py imports, missing inputs and checks that require live data.
-Keep any temporary <0.30 pin until those checks pass.
+Keep the sift-stack-py>=0.29.1,<0.30 pin until those checks pass.
 ```
 
 ## Connect once
@@ -105,7 +110,7 @@ with service.buffered_ingestion() as stream:
     })
 ```
 
-**After** — Writes one sample to the existing test run.
+**After** — Set `asset_name` to the name of the asset on the run. This writes one sample.
 
 ```python
 import asyncio
@@ -115,17 +120,13 @@ from sift_client.sift_types import (
     ChannelConfig, ChannelDataType, FlowConfig, IngestionConfigCreate,
 )
 
-async def stream_drive(run_id):
-    run = await client.async_.runs.get(run_id=run_id)
-    if len(run.asset_ids) != 1:
-        raise ValueError("Choose a single-asset test run.")
-    asset = await client.async_.assets.get(asset_id=run.asset_ids[0])
+async def stream_drive(run_id, asset_name):
     metrics = FlowConfig(
         name="vehicle_metrics",
         channels=[ChannelConfig(name="temperature", unit="C", data_type=ChannelDataType.DOUBLE)],
     )
     async with await client.async_.ingestion.create_ingestion_config_streaming_client(
-        ingestion_config=IngestionConfigCreate(asset_name=asset.name, flows=[metrics]),
+        ingestion_config=IngestionConfigCreate(asset_name=asset_name, flows=[metrics]),
         run=run_id,
         streaming_mode=StreamingMode.LIVE_ONLY,
     ) as stream:
@@ -134,10 +135,10 @@ async def stream_drive(run_id):
         )
         await stream.send(sample)
 
-asyncio.run(stream_drive(run_id))
+asyncio.run(stream_drive(run_id, asset_name))
 ```
 
-In a running event loop, use `await stream_drive(run_id)`. Exiting `async with`
+In a running event loop, use `await stream_drive(run_id, asset_name)`. Exiting `async with`
 drains the queue. `LIVE_ONLY` can lose unacknowledged samples on reconnect.
 Use [`StreamingMode.LIVE_WITH_BACKUPS`](../examples/stream.md#streaming-backups)
 to save them to disk for replay.
@@ -166,9 +167,7 @@ same `relative_start_time` for each file. See the
 
 ## Download channel data
 
-For a single-asset run, look up the channels by run ID and pass the channel
-objects to `get_data()`. It returns a pandas DataFrame per channel name,
-indexed by timestamp.
+`get_data()` returns a pandas DataFrame per channel name, indexed by timestamp.
 
 **Before**
 
@@ -185,24 +184,23 @@ async def read_temperature(async_channel, asset_name, run_name, start, end):
     return result.channel("temperature")
 ```
 
-**After** — Read only. Check for exactly one match because `get_data()`
-groups results by channel name.
+**After**
 
 ```python
 def read_temperature(run_id, start=None, end=None):
-    channels = client.channels.list_(run=run_id, names=["temperature"])
-    if len(channels) != 1:
-        raise ValueError(f"Expected one temperature channel, found {len(channels)}.")
+    channel = client.channels.find(run=run_id, name="temperature")
+    if channel is None:
+        return None
     frames = client.channels.get_data(
-        run=run_id, channels=channels, start_time=start, end_time=end
+        run=run_id, channels=[channel], start_time=start, end_time=end
     )
     return frames.get("temperature")
 
 temperature = read_temperature(run_id)
 ```
 
-Pass UTC datetimes for `start` (inclusive) and `end` (exclusive). If you used
-`sample_ms`, resample the full-resolution DataFrame or use the [raw gRPC API](#call-a-grpc-method).
+Pass UTC datetimes for `start` (inclusive) and `end` (exclusive).
+`sample_ms` is no longer recommended.
 `get_data()` accepts both recorded and calculated channels.
 
 ## Migrate telemetry rules
@@ -228,36 +226,27 @@ from sift_client.sift_types import RuleUpdate
 rule = client.rules.update(rule, RuleUpdate(description="Review intervals above 80 °C."))
 ```
 
-**Create or reuse a rule** — Choose a stable key for a new rule, such as
-`f"high-temperature-{asset_id}"`. This function reuses active rules and stops
-if an archived rule already owns the key. Resolve `asset_names` and `tag_names`
-to `asset_ids` and `asset_tag_ids`, including the telemetry asset.
+**New rule** — Reusing a `rule_client_key` updates the existing rule.
+Resolve `asset_names` and `tag_names` to `asset_ids` and `asset_tag_ids`,
+including the telemetry asset.
 
 ```python
 from sift_client.sift_types import ChannelReference, RuleAction, RuleAnnotationType, RuleCreate
 
-def get_or_create_temperature_rule(
-    rule_client_key, asset_ids, asset_tag_ids, is_live_evaluation_enabled
-):
-    existing = client.rules.find(client_keys=[rule_client_key], include_archived=True)
-    if existing is not None:
-        if existing.is_archived:
-            raise ValueError("The rule with this key is archived.")
-        return existing
-    draft = RuleCreate(
-        name="High temperature",
-        description="Review intervals above 80 °C.",
-        client_key=rule_client_key,
-        asset_ids=asset_ids,
-        asset_tag_ids=asset_tag_ids,
-        evaluate_on_live_data=is_live_evaluation_enabled,
-        expression="$1 > 80",
-        channel_references=[
-            ChannelReference(channel_reference="$1", channel_identifier="temperature")
-        ],
-        action=RuleAction.annotation(RuleAnnotationType.DATA_REVIEW, tags=[]),
-    )
-    return client.rules.create(draft, override_expression_validation=False)
+draft = RuleCreate(
+    name="High temperature",
+    description="Review intervals above 80 °C.",
+    client_key=rule_client_key,
+    asset_ids=asset_ids,
+    asset_tag_ids=asset_tag_ids,
+    evaluate_on_live_data=is_live_evaluation_enabled,
+    expression="$1 > 80",
+    channel_references=[
+        ChannelReference(channel_reference="$1", channel_identifier="temperature")
+    ],
+    action=RuleAction.annotation(RuleAnnotationType.DATA_REVIEW, tags=[]),
+)
+rule = client.rules.create(draft, override_expression_validation=False)
 ```
 
 Look up each asset with `client.assets.get(name=asset_name)` and each tag with
@@ -284,22 +273,13 @@ if report.wait_until_done(timeout=120):
     print(report.get_results().summaries)
 ```
 
-**After** — Check the job and each rule before using the results. A timeout
-raises `TimeoutError`.
+**After** — To limit the evaluation window, pass both `start_time` and `end_time`
+to `create_from_rules()`. Passing only one evaluates the entire run.
 
 ```python
-from sift_client.sift_types import ReportRuleStatus
-
 job = client.reports.create_from_rules(name="Vehicle checks", run=run_id, rules=[rule_id])
-if job is None:
-    raise RuntimeError("No report was created.")
 report = client.reports.wait_until_complete(job=job, timeout_secs=120)
-if not job.is_finished:
-    raise RuntimeError(f"Report job ended with status {job.job_status.name}.")
-for summary in report.summaries:
-    if summary.status != ReportRuleStatus.FINISHED:
-        raise RuntimeError(f"Rule {summary.rule_id} ended with status {summary.status.name}.")
-    print(summary)
+print(report.summaries)
 ```
 
 For `evaluate_against_assets()` without a run, use the `EvaluateRules` RPC.
@@ -338,26 +318,31 @@ response = asyncio.run(ping())
 
 ### YAML configuration
 
-`sift_client` has no loader for legacy YAML files. Rebuild flows, calculations
-and templates with `IngestionConfigCreate`, `CalculatedChannelCreate` and
-`ReportTemplateCreate` from `sift_client.sift_types`. [Migrate telemetry rules](#migrate-telemetry-rules)
-separately.
+Keep your YAML files. Use `yaml.safe_load()` and pass the values to models in
+`sift_client.sift_types`. See [Load telemetry YAML](../examples/load_yaml.md)
+for a telemetry config and its rules.
+
+- `ChannelConfig`, `FlowConfig`, `ChannelDataType` and `ChannelBitFieldElement`
+  keep their names. Construct models with keyword arguments.
+- Replace `ChannelEnumType` with a dictionary, such as `enum_types={"On": 1, "Off": 0}`.
+  Quote names like `"On"`, `"Off"`, `"Yes"` and `"No"` in YAML so `safe_load()`
+  reads them as strings instead of booleans.
+- Replace `TelemetryConfig` with `IngestionConfigCreate` and
+  [create rules separately](#migrate-telemetry-rules).
+- Use `CalculatedChannelCreate` for calculations and `ReportTemplateCreate` for templates.
 
 ### ROS bags
 
 `sift_client` cannot import ROS bags directly. If you use `RosbagsUploadService`,
 record or convert the data to MCAP with `ros2msg` schemas and `cdr` messages.
 Install the `mcap` extra for your version of `sift-stack-py`. This imports
-all supported topics and checks the result.
+all supported topics.
 
 ```python
-from sift_client.sift_types.data_import import DataImportStatus
-
 job = client.data_import.import_from_path("recording.mcap", asset="vehicle")
 job.wait_until_complete()
-result = job.get_data_import()
-if result.status != DataImportStatus.SUCCEEDED:
-    raise RuntimeError(result.error_message or f"Import ended with {result.status.name}")
+if job.is_failed:
+    print(job.get_data_import().error_message)
 ```
 
 To [import a single topic](../examples/import_files.md#mcap), filter `config.data`
@@ -365,8 +350,8 @@ and stop if there are no matches. An empty selection imports all detected channe
 
 ## Runnable examples
 
-[Set up the examples](../examples/index.md#setup) in a test organization.
-Each script runs independently. Set `RUN_ID` to an existing run ID or
+[Set up the examples](../examples/index.md#setup) with your Sift credentials.
+Use assets and runs you can safely modify. Set `RUN_ID` to an existing run ID or
 [stream a sample run](../examples/stream.md) and use its printed ID.
 The sample peaks at 90 °C and produces one predicted annotation above 80 °C.
 
