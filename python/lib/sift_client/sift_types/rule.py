@@ -12,6 +12,7 @@ from sift.rules.v1.rules_pb2 import (
     ActionKind,
     AnnotationActionConfiguration,
     CalculatedChannelConfig,
+    NotificationActionConfiguration,
     RuleActionConfiguration,
     UpdateActionRequest,
     WebhookActionConfiguration,
@@ -43,6 +44,7 @@ from sift_client.sift_types.asset import Asset
 from sift_client.sift_types.channel import ChannelReference
 from sift_client.sift_types.tag import Tag
 from sift_client.sift_types.webhook import Webhook
+from sift_client.util import cel_utils as cel
 
 if TYPE_CHECKING:
     from google.protobuf.descriptor import EnumDescriptor
@@ -52,7 +54,11 @@ if TYPE_CHECKING:
 
 
 class Rule(BaseType[RuleProto, "Rule"]):
-    """Model of the Sift Rule."""
+    """A saved rule.
+
+    `expression` and `channel_references` describe the first condition.
+    `action` is its first action. These values can be `None` when absent.
+    """
 
     # Required fields
     name: str
@@ -80,8 +86,15 @@ class Rule(BaseType[RuleProto, "Rule"]):
 
     @property
     def assets(self) -> list[Asset]:
-        """Get the assets that this rule applies to."""
-        return self.client.assets.list_(asset_ids=self.asset_ids, tags=self.asset_tag_ids)
+        """Get assets selected directly or through any of the rule's tags."""
+        filters = []
+        if self.asset_ids:
+            filters.append(cel.in_("asset_id", self.asset_ids))
+        if self.asset_tag_ids:
+            filters.append(cel.in_("tag_id", self.asset_tag_ids))
+        if not filters:
+            return []
+        return self.client.assets.list_(filter_query=cel.parens(cel.or_(*filters)))
 
     @property
     def organization(self):
@@ -131,7 +144,7 @@ class Rule(BaseType[RuleProto, "Rule"]):
         )
 
     def update(self, update: RuleUpdate | dict, version_notes: str | None = None) -> Rule:
-        """Update the Rule.
+        """Change the supplied fields in place and return this rule.
 
         Args:
             update: Either a RuleUpdate instance or a dictionary of key-value pairs to update.
@@ -157,9 +170,10 @@ class Rule(BaseType[RuleProto, "Rule"]):
 
     @classmethod
     def _from_proto(cls, proto: RuleProto, sift_client: SiftClient | None = None) -> Rule:
-        expression = (
-            proto.conditions[0].expression.calculated_channel.expression
-            if proto.conditions
+        condition = proto.conditions[0] if proto.conditions else None
+        calculation = (
+            condition.expression.calculated_channel
+            if condition and condition.expression.HasField("calculated_channel")
             else None
         )
         return cls(
@@ -167,7 +181,7 @@ class Rule(BaseType[RuleProto, "Rule"]):
             id_=proto.rule_id,
             name=proto.name,
             description=proto.description,
-            expression=expression,
+            expression=calculation.expression if calculation else None,
             channel_references=[
                 ChannelReference(
                     channel_reference=ref,
@@ -175,11 +189,13 @@ class Rule(BaseType[RuleProto, "Rule"]):
                 )
                 if c.HasField("calculated_channel_version_id")
                 else ChannelReference(channel_reference=ref, channel_identifier=c.name)
-                for ref, c in proto.conditions[
-                    0
-                ].expression.calculated_channel.channel_references.items()
-            ],
-            action=RuleAction._from_proto(proto.conditions[0].actions[0]),
+                for ref, c in calculation.channel_references.items()
+            ]
+            if calculation
+            else None,
+            action=RuleAction._from_proto(condition.actions[0])
+            if condition and condition.actions
+            else None,
             created_date=proto.created_date.ToDatetime(tzinfo=timezone.utc),
             modified_date=proto.modified_date.ToDatetime(tzinfo=timezone.utc),
             created_by_user_id=proto.created_by_user_id,
@@ -226,11 +242,11 @@ class RuleCreateUpdateBase(ModelCreateUpdateBase):
 
 
 class RuleCreate(RuleCreateUpdateBase, ModelCreate[CreateRuleRequest]):
-    """Model for creating a new Rule.
+    """A full rule definition for `client.rules.create()`.
 
-    Note:
-    - asset_ids applies this rule to those assets.
-    - asset_tag_ids applies this rule to assets with those tags.
+    Set `client_key` to reuse a rule across calls. Leave it unset for
+    external rules. The rule applies to each asset in `asset_ids` and
+    every asset with any tag in `asset_tag_ids`.
     """
 
     name: str
@@ -249,12 +265,11 @@ class RuleCreate(RuleCreateUpdateBase, ModelCreate[CreateRuleRequest]):
 
 
 class RuleUpdate(RuleCreateUpdateBase, ModelUpdate[RuleProto]):
-    """Model of the Rule fields that can be updated.
+    """A partial rule update. Omit fields to keep their current values.
 
-    Note:
-        - assets applies this rule to those assets.
-        - asset_tags applies this rule to assets with those tags.
-        - contextual_channels are shown by UI to give context when viewing an annotation, but are not part of rule evaluation.
+    For example, `RuleUpdate(description="New description")` only changes
+    the description. Use `contextual_channels=[]` to clear the channels
+    shown alongside annotations.
     """
 
     name: str | None = None
@@ -282,9 +297,10 @@ class RuleUpdate(RuleCreateUpdateBase, ModelUpdate[RuleProto]):
 class RuleActionType(SiftEnum):
     """Enum for rule action kinds."""
 
-    UNSPECIFIED = ActionKind.ACTION_KIND_UNSPECIFIED  # 0
-    ANNOTATION = ActionKind.ANNOTATION  # 1
-    WEBHOOK = ActionKind.WEBHOOK  # 2
+    UNSPECIFIED = ActionKind.ACTION_KIND_UNSPECIFIED
+    NOTIFICATION = ActionKind.NOTIFICATION
+    ANNOTATION = ActionKind.ANNOTATION
+    WEBHOOK = ActionKind.WEBHOOK
 
     @classmethod
     def _proto_enum(cls) -> EnumDescriptor:
@@ -346,7 +362,11 @@ def _webhook_id(webhook: str | Webhook | None) -> str:
 
 
 class RuleAction(BaseType[RuleActionProto, "RuleAction"]):
-    """Model of a Rule Action."""
+    """An action to take when a rule is violated.
+
+    Use `RuleAction.annotation()` or `RuleAction.webhook()` for new rules.
+    For existing notification actions, `recipient_user_ids` lists the recipients.
+    """
 
     action_type: RuleActionType
     condition_id: str | None = None
@@ -359,6 +379,7 @@ class RuleAction(BaseType[RuleActionProto, "RuleAction"]):
     tags_ids: list[str] | None = None
     default_assignee_user: str | None = None
     webhook_id: str | Webhook | None = None
+    recipient_user_ids: list[str] | None = None
 
     @field_validator("webhook_id", mode="after")
     @classmethod
@@ -439,6 +460,11 @@ class RuleAction(BaseType[RuleActionProto, "RuleAction"]):
                 if action_type == RuleActionType.WEBHOOK
                 else None
             ),
+            recipient_user_ids=(
+                list(proto.configuration.notification.recipient_user_ids)
+                if action_type == RuleActionType.NOTIFICATION
+                else None
+            ),
             _client=sift_client,
         )
 
@@ -447,6 +473,11 @@ class RuleAction(BaseType[RuleActionProto, "RuleAction"]):
         return UpdateActionRequest(
             action_type=self.action_type.value,
             configuration=RuleActionConfiguration(
+                notification=(
+                    NotificationActionConfiguration(recipient_user_ids=self.recipient_user_ids)
+                    if self.action_type == RuleActionType.NOTIFICATION
+                    else None
+                ),
                 annotation=(
                     AnnotationActionConfiguration(
                         assigned_to_user_id=self.default_assignee_user,

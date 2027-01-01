@@ -112,7 +112,7 @@ class RulesAPIAsync(ResourceBase):
             order_by: Field and direction to order results by.
             limit: Maximum number of rules to return. If None, returns all matches.
             page_size: Number of results to fetch per request. Lower this if you hit gRPC
-                message size limits on responses. If None, defaults to `limit`.
+                message size limits on responses. If None, uses the SDK default.
 
         Returns:
             A list of Rules that matches the filter.
@@ -151,7 +151,7 @@ class RulesAPIAsync(ResourceBase):
             filter_query=query_filter,
             order_by=order_by,
             max_results=limit,
-            page_size=page_size if page_size is not None else limit,
+            **({"page_size": page_size} if page_size is not None else {}),
         )
         return self._apply_client_to_instances(rules)
 
@@ -249,17 +249,25 @@ class RulesAPIAsync(ResourceBase):
         *,
         override_expression_validation: bool = True,
     ) -> Rule | list[Rule]:
-        """Create a new rule.
+        """Save one or more rule definitions.
+
+        Reusing a `client_key` updates the same rule and keeps its metadata.
+        Omit the key to create a new rule each time. To change only a few
+        fields, use `update()`.
+
+        Note:
+            Use separate `create()` calls for new rules with and without a `client_key`.
 
         Args:
-            create: A RuleCreate object, a dictionary with configuration for the new rule, or a list of the previously mentioned objects.
-            override_expression_validation: When true, the rule will be created even if the expression is invalid.
+            create: A RuleCreate, a dictionary, or a sequence of either.
+            override_expression_validation: Allow saving rules with expression errors.
 
         Warnings:
-            SiftWarning: If not all rules are created.
+            SiftWarning: If fewer rules are returned than requested.
 
         Returns:
-            The created Rule (if a single dictionary or RuleCreate was provided) otherwise a list of the created rules.
+            One Rule for a single definition, or a list in input order for a
+            sequence, even if the sequence contains only one definition.
         """
         rules: list[RuleCreate] = []
         if isinstance(create, Sequence):
@@ -297,7 +305,11 @@ class RulesAPIAsync(ResourceBase):
         *,
         version_notes: str | None = None,
     ) -> Rule:
-        """Update a Rule.
+        """Change only the supplied fields of a saved rule.
+
+        For example, `client.rules.update(rule, {"description": "New description"})`
+        keeps the existing action, channels, asset selection, and metadata.
+        The service does not allow edits to external rules.
 
         Args:
             rule: The Rule or rule ID to update.
@@ -349,32 +361,28 @@ class RulesAPIAsync(ResourceBase):
         *,
         override_expression_validation: bool = False,
     ) -> list[Rule]:
-        """Batch update or create multiple rules.
+        """Save full rule definitions and partial updates in one request.
+
+        When creating new rules with and without keys, use separate calls.
 
         Args:
-            rules: List of rule creates or updates to apply. RuleUpdate objects must have resource_id set.
-            override_expression_validation: When true, the rules will be created even if the expressions are invalid.
+            rules: RuleCreate definitions and RuleUpdate changes. Set
+                `update.resource_id = rule.id_` for each partial update.
+            override_expression_validation: Allow saving rules with expression errors.
 
         Warnings:
             SiftWarning: If not all rules are created or updated.
 
         Returns:
-            List of updated or created Rules.
+            The saved rules in input order.
 
         Raises:
-            ValueError: If the update/create fails or if not all rules were updated/created.
+            ValueError: If validation fails or an update has no matching rule.
         """
         # If there are no rules to update/create, return an empty list immediately
         # to avoid unnecessary RPC calls.
         if not rules:
             return []
-
-        rule_ids: list[str | None] = []
-        for rule in rules:
-            if isinstance(rule, RuleUpdate):
-                rule_ids.append(rule.resource_id)
-            else:
-                rule_ids.append(None)
 
         # Update/create the rules.
         response = await self._low_level_client.batch_update_rules(
@@ -392,17 +400,28 @@ class RulesAPIAsync(ResourceBase):
                 stacklevel=2,
             )
 
-        # Collect rule IDs from the response
-        final_rule_ids: list[str] = []
-        for rule_id in rule_ids:
-            if rule_id is not None:
-                # RuleUpdate: use the existing resource_id
-                final_rule_ids.append(rule_id)
-            else:
-                final_rule_ids.append(response.created_rule_identifiers.pop(0).rule_id)
+        # A create with an existing client key updates the rule and returns no new ID.
+        client_keys = [r.client_key for r in rules if isinstance(r, RuleCreate) and r.client_key]
+        update_ids = [r.resource_id for r in rules if isinstance(r, RuleUpdate)]
+        keyless_ids = [i.rule_id for i in response.created_rule_identifiers if not i.client_key]
+        saved = await self._low_level_client.batch_get_rules(
+            rule_ids=update_ids + keyless_ids, client_keys=client_keys
+        )
 
-        # Fetch the rules.
-        updated_rules = await self._low_level_client.batch_get_rules(rule_ids=final_rule_ids)
+        # Restore request order when the batch mixes IDs and client keys.
+        by_id = {r.id_: r for r in saved}
+        by_key = {r.client_key: r for r in saved if r.client_key}
+        created_ids = iter(keyless_ids)
+        updated_rules = []
+        for rule in rules:
+            if isinstance(rule, RuleUpdate):
+                result = by_id.get(rule.resource_id)
+            elif rule.client_key:
+                result = by_key.get(rule.client_key)
+            else:
+                result = by_id.get(next(created_ids, None))
+            if result is not None:
+                updated_rules.append(result)
         return self._apply_client_to_instances(updated_rules)
 
     async def list_rule_versions(
@@ -426,7 +445,7 @@ class RulesAPIAsync(ResourceBase):
             filter_query: Raw CEL filter (fields: rule_version_id, user_notes, change_message).
             limit: Maximum number of versions to return. If None, returns all matches.
             page_size: Number of results to fetch per request. Lower this if you hit gRPC
-                message size limits on responses. If None, defaults to `limit`.
+                message size limits on responses. If None, uses the SDK default.
 
         Returns:
             A list of RuleVersion objects matching the filters, ordered by newest versions first.
@@ -451,7 +470,7 @@ class RulesAPIAsync(ResourceBase):
             rule_id=rule_id,
             filter_query=query_filter,
             max_results=limit,
-            page_size=page_size if page_size is not None else limit,
+            **({"page_size": page_size} if page_size is not None else {}),
         )
 
     async def get_rule_version(self, rule_version: RuleVersion | str) -> Rule:

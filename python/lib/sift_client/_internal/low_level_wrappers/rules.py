@@ -47,12 +47,16 @@ from sift.rules.v1.rules_pb2 import (
     RuleAssetConfiguration,
     RuleConditionExpression,
     UnarchiveRuleRequest,
+    UpdateActionRequest,
     UpdateConditionRequest,
     UpdateRuleRequest,
     UpdateRuleResponse,
 )
 from sift.rules.v1.rules_pb2 import (
     ChannelReference as ChannelReferenceProto,
+)
+from sift.rules.v1.rules_pb2 import (
+    Rule as RuleProto,
 )
 from sift.rules.v1.rules_pb2_grpc import RuleServiceStub
 
@@ -80,6 +84,8 @@ if TYPE_CHECKING:
 # Configure logging
 logger = logging.getLogger(__name__)
 
+_RULE_LIST_METADATA_LIMIT = 25
+
 
 def _channel_reference_to_proto(ref: ChannelReference) -> ChannelReferenceProto:
     # ChannelReference's validator normalizes calculated_channel to a version_id str
@@ -89,6 +95,56 @@ def _channel_reference_to_proto(ref: ChannelReference) -> ChannelReferenceProto:
             calculated_channel_version_id=cast("str", ref.calculated_channel)
         )
     return ChannelReferenceProto(name=cast("str", ref.channel_identifier))
+
+
+def _conditions_for_update(proto: RuleProto, update: RuleUpdate) -> list[UpdateConditionRequest]:
+    """Keep the original expressions and actions unless the caller replaces them."""
+    fields = update.model_fields_set
+    conditions = [
+        UpdateConditionRequest(
+            rule_condition_id=condition.rule_condition_id or None,
+            expression=condition.expression if condition.HasField("expression") else None,
+            actions=[
+                UpdateActionRequest(
+                    rule_action_id=action.rule_action_id or None,
+                    action_type=action.action_type,
+                    configuration=action.configuration
+                    if action.HasField("configuration")
+                    else None,
+                )
+                for action in condition.actions
+            ],
+        )
+        for condition in proto.conditions
+    ]
+    if fields.isdisjoint({"expression", "channel_references", "action"}):
+        return conditions
+    if not conditions:
+        conditions.append(UpdateConditionRequest())
+
+    condition = conditions[0]
+    if fields.intersection({"expression", "channel_references"}):
+        calc = condition.expression.calculated_channel
+        if "expression" in fields:
+            calc.expression = update.expression or ""
+        if "channel_references" in fields:
+            calc.ClearField("channel_references")
+            for ref in update.channel_references or []:
+                calc.channel_references[ref.channel_reference].CopyFrom(
+                    _channel_reference_to_proto(ref)
+                )
+        if bool(calc.expression) != bool(calc.channel_references):
+            raise ValueError(
+                "Expression and channel_references must both be provided or both be None"
+            )
+        if not calc.expression:
+            condition.ClearField("expression")
+    if "action" in fields:
+        if condition.actions:
+            del condition.actions[0]
+        if update.action:
+            condition.actions.insert(0, cast("RuleAction", update.action)._to_update_request())
+    return conditions
 
 
 def _saved_rule_source(
@@ -272,100 +328,48 @@ class RulesLowLevelClient(LowLevelClientBase, WithGrpcClient):
     def _update_rule_request_from_update(
         self, rule: Rule, update: RuleUpdate, version_notes: str | None = None
     ) -> UpdateRuleRequest:
-        """Create an update request from a rule and update.
-
-        This helper exists because the Rule update protos need a pattern that is less generic than the normal update + mask pattern of other types.
-        """
-        model_dump = update.model_dump(exclude_unset=True, exclude_none=False)
-
-        update_dict = {
-            "version_notes": version_notes,
-        }
-        nontrivial_updates = [
-            "expression",
-            "channel_references",
-            "action",
-            "contextual_channels",
-            "asset_ids",
-            "asset_tag_ids",
-            "evaluate_on_live_data",
-        ]
-        # Need to manually copy fields that will be reset even if not provided in update dict.
-        copy_unset_fields = ["description", "name"]
-
-        # Populate the trivial fields first.
-        update_dict.update(
-            {
-                updated_field: value
-                for updated_field, value in model_dump.items()
-                if updated_field not in nontrivial_updates
-            }
-        )
-        # Populate the fields that weren't updated but will be reset if not provided in request.
-        for field in copy_unset_fields:
-            if field not in model_dump:
-                update_dict[field] = getattr(rule, field)
-
-        # Special handling for the more complex fields.
-        # Also, these must always be set.
-        expression = model_dump.get("expression", rule.expression)
-        channel_references: list[ChannelReference] = (
-            update.channel_references
-            if "channel_references" in model_dump
-            else rule.channel_references
-        ) or []
-        action = cast("RuleAction", update.action if "action" in model_dump else rule.action)
-        if bool(expression) != bool(channel_references):
-            raise ValueError(
-                "Expression and channel_references must both be provided or both be None"
+        """Build a complete UpdateRuleRequest. The service does not accept a field mask."""
+        if rule.proto is None:
+            raise ValueError("A saved rule is required to build an update request")
+        fields = update.model_fields_set
+        context = None
+        if "contextual_channels" in fields:
+            context = ContextualChannels(
+                channels=[ChannelReferenceProto(name=n) for n in update.contextual_channels or []]
             )
-        expression_proto = RuleConditionExpression(
-            calculated_channel=(
-                CalculatedChannelConfig(
-                    expression=expression,
-                    channel_references={
-                        c.channel_reference: _channel_reference_to_proto(c)
-                        for c in channel_references
-                    },
-                )
-                if expression
-                else None
-            )
-        )
-        conditions_request = [
-            UpdateConditionRequest(
-                expression=expression_proto,
-                actions=[action._to_update_request()] if action else None,
-            )
-        ]
-        update_dict["conditions"] = conditions_request  # type: ignore
-        if "contextual_channels" in model_dump:
-            update_dict["contextual_channels"] = ContextualChannels(  # type: ignore
-                channels=[ChannelReferenceProto(name=c) for c in update.contextual_channels or []]
-            )
+        elif rule.proto.HasField("contextual_channels"):
+            context = rule.proto.contextual_channels
 
-        # Map is_live (class field) to is_live_evaluation_enabled (proto field)
-        update_dict["is_live_evaluation_enabled"] = model_dump.get(
-            "evaluate_on_live_data", rule.evaluate_on_live_data
-        )
-
-        # This always needs to be set, so handle the defaults.
-        update_dict["asset_configuration"] = RuleAssetConfiguration(  # type: ignore
-            asset_ids=cast(
-                "list[str]",
-                update.asset_ids if "asset_ids" in model_dump else rule.asset_ids or [],
-            ),
-            tag_ids=(
-                update.asset_tag_ids if "asset_tag_ids" in model_dump else rule.asset_tag_ids or []
-            ),
-        )
-
-        update_request = UpdateRuleRequest(
+        asset_ids = update.asset_ids if "asset_ids" in fields else rule.asset_ids
+        tag_ids = update.asset_tag_ids if "asset_tag_ids" in fields else rule.asset_tag_ids
+        return UpdateRuleRequest(
             rule_id=rule.id_,
-            **update_dict,  # type: ignore
+            name=rule.name if update.name is None else update.name,
+            description=rule.description if update.description is None else update.description,
+            organization_id=update.organization_id or "",
+            client_key=update.client_key,
+            version_notes=version_notes or "",
+            conditions=_conditions_for_update(rule.proto, update),
+            asset_configuration=RuleAssetConfiguration(
+                asset_ids=cast("list[str]", asset_ids or []),
+                tag_ids=tag_ids or [],
+            ),
+            is_external=update.is_external if "is_external" in fields else rule.is_external,
+            is_archived=rule.is_archived if update.is_archived is None else update.is_archived,
+            is_live_evaluation_enabled=(
+                update.evaluate_on_live_data
+                if "evaluate_on_live_data" in fields
+                else rule.evaluate_on_live_data
+            ),
+            contextual_channels=context,
+            metadata=rule.proto.metadata,
         )
 
-        return update_request
+    async def _full_rule_for_update(self, rule: Rule) -> Rule:
+        # ListRules and BatchGetRules cap metadata per rule. A partial list would erase the rest.
+        if rule.proto is None or len(rule.proto.metadata) == _RULE_LIST_METADATA_LIMIT:
+            return await self.get_rule(rule_id=rule._id_or_error)
+        return rule
 
     async def update_rule(
         self, rule: Rule, update: RuleUpdate, version_notes: str | None = None
@@ -381,18 +385,15 @@ class RulesLowLevelClient(LowLevelClientBase, WithGrpcClient):
             The updated Rule.
         """
 
-        should_update_archive = "is_archived" in update.model_fields_set
-
         update.resource_id = rule.id_
-        if not should_update_archive or (
-            should_update_archive and len(update.model_fields_set) > 1
-        ):
+        if update.model_fields_set - {"is_archived"}:
+            rule = await self._full_rule_for_update(rule)
             update_request = self._update_rule_request_from_update(rule, update, version_notes)
 
             response = await self._grpc_client.get_stub(RuleServiceStub).UpdateRule(update_request)
             _ = cast("UpdateRuleResponse", response)
 
-        if should_update_archive:
+        if update.is_archived is not None:
             if update.is_archived:
                 await self.archive_rule(rule_id=rule.id_)
             else:
@@ -419,34 +420,45 @@ class RulesLowLevelClient(LowLevelClientBase, WithGrpcClient):
         Raises:
             ValueError: If any RuleUpdate objects are missing resource_id or the rule is not found for updating.
         """
-        # Collect resource_ids from only RuleUpdate objects
+        # A create can also update an existing rule by client key.
         rule_ids: list[str] = []
+        client_keys: list[str] = []
         for rule in rules:
             if isinstance(rule, RuleUpdate):
                 if rule.resource_id is None:
                     raise ValueError("RuleUpdate objects must have resource_id set")
                 rule_ids.append(rule.resource_id)
+            elif rule.client_key:
+                client_keys.append(rule.client_key)
 
-        # Fetch existing rules for updates
-        existing_rules = await self.batch_get_rules(rule_ids=rule_ids) if rule_ids else []
-        existing_rules_by_id = {rule.id_: rule for rule in existing_rules}
+        existing_rules = (
+            await self.batch_get_rules(rule_ids=rule_ids, client_keys=client_keys)
+            if rule_ids or client_keys
+            else []
+        )
+        by_id = {r.id_: r for r in existing_rules}
+        by_key = {r.client_key: r for r in existing_rules if r.client_key}
 
         # Build update requests maintaining the input order
         update_requests: list[UpdateRuleRequest] = []
         for rule in rules:
             if isinstance(rule, RuleCreate):
-                # Convert RuleCreate to UpdateRuleRequest
                 update_request = self._update_rule_request_from_create(rule)
-                update_requests.append(update_request)
-            elif isinstance(rule, RuleUpdate):
-                # Use existing rule + update to create request
-                existing_rule = existing_rules_by_id.get(rule.resource_id)
+                # RuleCreate has no metadata field. An empty list would erase saved metadata.
+                if rule.client_key and rule.client_key in by_key:
+                    saved = await self._full_rule_for_update(by_key[rule.client_key])
+                    if saved.proto is None:
+                        raise ValueError("Cannot preserve metadata without the saved rule")
+                    update_request.metadata.extend(saved.proto.metadata)
+            else:
+                existing_rule = by_id.get(rule.resource_id)
                 if existing_rule is None:
                     raise ValueError(
                         f"Rule with resource_id {rule.resource_id} not found for update"
                     )
+                existing_rule = await self._full_rule_for_update(existing_rule)
                 update_request = self._update_rule_request_from_update(existing_rule, rule)
-                update_requests.append(update_request)
+            update_requests.append(update_request)
 
         # Call the batch update request
         request = BatchUpdateRulesRequest(
