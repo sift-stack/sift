@@ -6,8 +6,14 @@ import pytest
 from sift.rules.v1 import rules_pb2 as pb
 
 from sift_client._internal.low_level_wrappers.rules import RulesLowLevelClient
-from sift_client.sift_types import Rule, RuleUpdate
-from sift_client.sift_types.rule import RuleAction
+from sift_client.sift_types import (
+    ChannelReference,
+    Rule,
+    RuleAction,
+    RuleAnnotationType,
+    RuleCreate,
+    RuleUpdate,
+)
 from sift_client.util.metadata import metadata_dict_to_proto
 
 
@@ -129,3 +135,43 @@ async def test_update_preserves_metadata_beyond_list_limit(batch):
     assert request.description == "Changed"
     stub.ArchiveRule.assert_not_called()
     stub.UnarchiveRule.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [3, 26])
+async def test_create_preserves_metadata_only_for_matching_client_key(count):
+    saved = pb.Rule(
+        rule_id="rule-1",
+        client_key="pressure",
+        metadata=metadata_dict_to_proto({f"key-{i}": str(i) for i in range(count)}),
+    )
+    listed = pb.Rule(
+        rule_id=saved.rule_id, client_key=saved.client_key, metadata=saved.metadata[:25]
+    )
+    grpc = MagicMock()
+    stub = grpc.get_stub.return_value
+    stub.BatchGetRules = AsyncMock(return_value=pb.BatchGetRulesResponse(rules=[listed]))
+    stub.GetRule = AsyncMock(return_value=pb.GetRuleResponse(rule=saved))
+    stub.BatchUpdateRules = AsyncMock(return_value=pb.BatchUpdateRulesResponse(success=True))
+    draft = RuleCreate(
+        client_key="pressure",
+        name="Pressure",
+        description="Changed",
+        expression="$1 > 10",
+        channel_references=[
+            ChannelReference(channel_reference="$1", channel_identifier="pressure")
+        ],
+        action=RuleAction.annotation(RuleAnnotationType.DATA_REVIEW, tags=[]),
+        asset_ids=["asset-1"],
+    )
+    new = draft.model_copy(update={"client_key": "new"})
+
+    await RulesLowLevelClient(grpc).batch_update_rules([new, draft])
+
+    created, updated = stub.BatchUpdateRules.await_args.args[0].rules
+    assert not created.metadata
+    assert updated.description == "Changed"
+    assert updated.metadata == saved.metadata
+    stub.BatchGetRules.assert_awaited_once_with(
+        pb.BatchGetRulesRequest(client_keys=["new", "pressure"])
+    )

@@ -420,35 +420,45 @@ class RulesLowLevelClient(LowLevelClientBase, WithGrpcClient):
         Raises:
             ValueError: If any RuleUpdate objects are missing resource_id or the rule is not found for updating.
         """
-        # Collect resource_ids from only RuleUpdate objects
+        # A create can also update an existing rule by client key.
         rule_ids: list[str] = []
+        client_keys: list[str] = []
         for rule in rules:
             if isinstance(rule, RuleUpdate):
                 if rule.resource_id is None:
                     raise ValueError("RuleUpdate objects must have resource_id set")
                 rule_ids.append(rule.resource_id)
+            elif rule.client_key:
+                client_keys.append(rule.client_key)
 
-        # Fetch existing rules for updates
-        existing_rules = await self.batch_get_rules(rule_ids=rule_ids) if rule_ids else []
-        existing_rules_by_id = {rule.id_: rule for rule in existing_rules}
+        existing_rules = (
+            await self.batch_get_rules(rule_ids=rule_ids, client_keys=client_keys)
+            if rule_ids or client_keys
+            else []
+        )
+        by_id = {r.id_: r for r in existing_rules}
+        by_key = {r.client_key: r for r in existing_rules if r.client_key}
 
         # Build update requests maintaining the input order
         update_requests: list[UpdateRuleRequest] = []
         for rule in rules:
             if isinstance(rule, RuleCreate):
-                # Convert RuleCreate to UpdateRuleRequest
                 update_request = self._update_rule_request_from_create(rule)
-                update_requests.append(update_request)
-            elif isinstance(rule, RuleUpdate):
-                # Use existing rule + update to create request
-                existing_rule = existing_rules_by_id.get(rule.resource_id)
+                # RuleCreate has no metadata field. An empty list would erase saved metadata.
+                if rule.client_key and rule.client_key in by_key:
+                    saved = await self._full_rule_for_update(by_key[rule.client_key])
+                    if saved.proto is None:
+                        raise ValueError("Cannot preserve metadata without the saved rule")
+                    update_request.metadata.extend(saved.proto.metadata)
+            else:
+                existing_rule = by_id.get(rule.resource_id)
                 if existing_rule is None:
                     raise ValueError(
                         f"Rule with resource_id {rule.resource_id} not found for update"
                     )
                 existing_rule = await self._full_rule_for_update(existing_rule)
                 update_request = self._update_rule_request_from_update(existing_rule, rule)
-                update_requests.append(update_request)
+            update_requests.append(update_request)
 
         # Call the batch update request
         request = BatchUpdateRulesRequest(

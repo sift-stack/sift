@@ -251,12 +251,12 @@ class RulesAPIAsync(ResourceBase):
     ) -> Rule | list[Rule]:
         """Save one or more rule definitions.
 
-        Reusing a `client_key` updates the same rule. Omit the key to create a
-        new rule each time. To change only a few fields, use `update()`.
+        Reusing a `client_key` updates the same rule and keeps its metadata.
+        Omit the key to create a new rule each time. To change only a few
+        fields, use `update()`.
 
         Note:
-            Use separate `create()` calls for a rule with a new `client_key`
-            and an external rule.
+            Use separate `create()` calls for new rules with and without a `client_key`.
 
         Args:
             create: A RuleCreate, a dictionary, or a sequence of either.
