@@ -32,7 +32,6 @@ from sift_client.sift_types import (
     Rule,
     RuleCreate,
     RulePreviewResult,
-    RuleUpdate,
 )
 from sift_client.sift_types.data_import import (
     DataImportStatus,
@@ -233,6 +232,7 @@ def test_preview_draft_rule(example, mock_client):
     example("rules/preview.py")
     (draft,) = mock_client.rules.preview.call_args_list
     assert draft.kwargs["rule_configs"][0].asset_ids == ["asset"]
+    mock_client.rules.create.assert_not_called()
     mock_client.rules.batch_update_or_create_rules.assert_not_called()
     mock_client.reports.create_from_rules.assert_not_called()
 
@@ -243,13 +243,11 @@ def _saved_rule(name):
     return Rule._from_proto(proto)
 
 
-@pytest.mark.parametrize("existing", [False, True])
-def test_evaluate_rules(example, mock_client, existing):
+def test_evaluate_rules(example, mock_client):
     mock_client.runs.get.return_value.asset_ids = ["asset"]
     rules = [_saved_rule("standard"), _saved_rule("external")]
-    mock_client.rules.find.return_value = rules[0] if existing else None
-    save = mock_client.rules.batch_update_or_create_rules
-    save.side_effect = [[rule] for rule in rules]
+    save = mock_client.rules.create
+    save.side_effect = rules
     reports = mock_client.reports
     create = reports.create_from_rules
     create.return_value.is_finished = True
@@ -258,19 +256,15 @@ def test_evaluate_rules(example, mock_client, existing):
     ]
     example("reports/evaluate.py")
     reports.wait_until_complete.assert_called_once_with(job=create.return_value, timeout_secs=120)
-    (standard,) = save.call_args_list[0].args[0]
+    mock_client.rules.find.assert_not_called()
+    standard, external = [call.args[0] for call in save.call_args_list]
+    assert isinstance(standard, RuleCreate)
     assert standard.client_key == "example-high-temperature-asset"
-    mock_client.rules.find.assert_called_once_with(
-        client_keys=[standard.client_key], include_archived=True
-    )
-    if existing:
-        assert isinstance(standard, RuleUpdate)
-        assert standard.resource_id == rules[0].id_
-    else:
-        assert isinstance(standard, RuleCreate)
-    (external,) = save.call_args_list[1].args[0]
     assert external.is_external
     assert external.client_key is None
+    assert all(
+        call.kwargs["override_expression_validation"] is False for call in save.call_args_list
+    )
     assert create.call_args.kwargs["rules"] == rules
 
 
@@ -280,8 +274,8 @@ def test_template_creates_or_reuses_rule(example, mock_client, existing):
     run.asset_ids = ["asset"]
     rule = _saved_rule("standard")
     mock_client.rules.find.return_value = rule if existing else None
-    save = mock_client.rules.batch_update_or_create_rules
-    save.return_value = [rule]
+    save = mock_client.rules.create
+    save.return_value = rule
     reports = mock_client.reports
     job = reports.create_from_template.return_value
     job.is_finished = True
@@ -296,7 +290,7 @@ def test_template_creates_or_reuses_rule(example, mock_client, existing):
     if existing:
         save.assert_not_called()
     else:
-        (check,) = save.call_args.args[0]
+        (check,) = save.call_args.args
         assert check.asset_ids == ["asset"]
         assert check.client_key == "example-high-temperature-asset"
     (template,) = reports.templates.create.call_args.args
@@ -311,7 +305,7 @@ def test_template_creates_or_reuses_rule(example, mock_client, existing):
 def test_report_examples_raise_on_failed_job(example, mock_client, script):
     mock_client.runs.get.return_value.asset_ids = ["asset"]
     mock_client.rules.find.return_value = None
-    mock_client.rules.batch_update_or_create_rules.return_value = [_saved_rule("standard")]
+    mock_client.rules.create.return_value = _saved_rule("standard")
     reports = mock_client.reports
     create = reports.create_from_rules if script == "evaluate" else reports.create_from_template
     create.return_value.is_finished = False

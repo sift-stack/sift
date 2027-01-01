@@ -54,7 +54,11 @@ if TYPE_CHECKING:
 
 
 class Rule(BaseType[RuleProto, "Rule"]):
-    """Model of the Sift Rule."""
+    """A saved rule.
+
+    `expression` and `channel_references` describe the first condition.
+    `action` is its first action. These values can be `None` when absent.
+    """
 
     # Required fields
     name: str
@@ -140,7 +144,7 @@ class Rule(BaseType[RuleProto, "Rule"]):
         )
 
     def update(self, update: RuleUpdate | dict, version_notes: str | None = None) -> Rule:
-        """Update the Rule.
+        """Change the supplied fields in place and return this rule.
 
         Args:
             update: Either a RuleUpdate instance or a dictionary of key-value pairs to update.
@@ -238,11 +242,11 @@ class RuleCreateUpdateBase(ModelCreateUpdateBase):
 
 
 class RuleCreate(RuleCreateUpdateBase, ModelCreate[CreateRuleRequest]):
-    """Model for creating a new Rule.
+    """A full rule definition for `client.rules.create()`.
 
-    Note:
-    - asset_ids applies this rule to those assets.
-    - asset_tag_ids applies this rule to assets with those tags.
+    Set `client_key` to reuse a rule across calls. Leave it unset for
+    external rules. The rule applies to each asset in `asset_ids` and
+    every asset with any tag in `asset_tag_ids`.
     """
 
     name: str
@@ -261,12 +265,11 @@ class RuleCreate(RuleCreateUpdateBase, ModelCreate[CreateRuleRequest]):
 
 
 class RuleUpdate(RuleCreateUpdateBase, ModelUpdate[RuleProto]):
-    """Model of the Rule fields that can be updated.
+    """A partial rule update. Omit fields to keep their current values.
 
-    Note:
-        - assets applies this rule to those assets.
-        - asset_tags applies this rule to assets with those tags.
-        - contextual_channels are shown by UI to give context when viewing an annotation, but are not part of rule evaluation.
+    For example, `RuleUpdate(description="New description")` only changes
+    the description. Use `contextual_channels=[]` to clear the channels
+    shown alongside annotations.
     """
 
     name: str | None = None
@@ -359,7 +362,11 @@ def _webhook_id(webhook: str | Webhook | None) -> str:
 
 
 class RuleAction(BaseType[RuleActionProto, "RuleAction"]):
-    """Model of a Rule Action."""
+    """An action to take when a rule is violated.
+
+    Use `RuleAction.annotation()` or `RuleAction.webhook()` for new rules.
+    For existing notification actions, `recipient_user_ids` lists the recipients.
+    """
 
     action_type: RuleActionType
     condition_id: str | None = None

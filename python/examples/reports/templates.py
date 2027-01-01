@@ -32,7 +32,7 @@ if rule is None:
         ],
         action=RuleAction.annotation(RuleAnnotationType.DATA_REVIEW, tags=[]),
     )
-    (rule,) = client.rules.batch_update_or_create_rules([check])
+    rule = client.rules.create(check, override_expression_validation=False)
 
 # A template lists saved rules in the order they should appear on each report.
 template = client.reports.templates.create(

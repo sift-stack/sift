@@ -1,7 +1,5 @@
 """Evaluate a standard rule and an external rule together in a saved report."""
 
-from __future__ import annotations
-
 from sift_client import SiftClient
 from sift_client.sift_types import (
     ChannelReference,
@@ -9,7 +7,6 @@ from sift_client.sift_types import (
     RuleAction,
     RuleAnnotationType,
     RuleCreate,
-    RuleUpdate,
 )
 
 RUN_ID = "your run ID"  # A single-asset run with temperature (°C) and velocity (m/s).
@@ -19,7 +16,7 @@ run = client.runs.get(run_id=RUN_ID)
 (asset_id,) = run.asset_ids
 
 review = RuleAction.annotation(RuleAnnotationType.DATA_REVIEW, tags=[])
-standard: RuleCreate | RuleUpdate = RuleCreate(
+standard = RuleCreate(
     name=f"High temperature {asset_id[:8]}",
     client_key=f"example-high-temperature-{asset_id}",
     description="Review intervals above 80 °C.",
@@ -28,12 +25,8 @@ standard: RuleCreate | RuleUpdate = RuleCreate(
     channel_references=[ChannelReference(channel_reference="$1", channel_identifier="temperature")],
     action=review,
 )
-# Use the same rule for every run of this asset, even if it was archived.
-existing = client.rules.find(client_keys=[standard.client_key], include_archived=True)
-if existing:
-    standard = RuleUpdate(**standard.model_dump(exclude_unset=True))
-    standard.resource_id = existing.id_
-(temperature_rule,) = client.rules.batch_update_or_create_rules([standard])
+# Reusing the client key updates the same rule on later runs.
+temperature_rule = client.rules.create(standard, override_expression_validation=False)
 print(f"Rule ID: {temperature_rule.id_}")
 
 # Save the external rule separately because it has no client key.
@@ -46,7 +39,7 @@ external = RuleCreate(
     channel_references=[ChannelReference(channel_reference="$1", channel_identifier="velocity")],
     action=review,
 )
-(velocity_rule,) = client.rules.batch_update_or_create_rules([external])
+velocity_rule = client.rules.create(external, override_expression_validation=False)
 print(f"External rule ID: {velocity_rule.id_}")
 
 rules = [temperature_rule, velocity_rule]

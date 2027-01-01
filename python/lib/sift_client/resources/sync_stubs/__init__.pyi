@@ -3655,20 +3655,23 @@ class RulesAPI:
         *,
         override_expression_validation: bool = False,
     ) -> list[Rule]:
-        """Batch update or create multiple rules.
+        """Save full rule definitions and partial updates in one request.
+
+        When creating new rules with and without keys, use separate calls.
 
         Args:
-            rules: List of rule creates or updates to apply. RuleUpdate objects must have resource_id set.
-            override_expression_validation: When true, the rules will be created even if the expressions are invalid.
+            rules: RuleCreate definitions and RuleUpdate changes. Set
+                `update.resource_id = rule.id_` for each partial update.
+            override_expression_validation: Allow saving rules with expression errors.
 
         Warnings:
             SiftWarning: If not all rules are created or updated.
 
         Returns:
-            List of updated or created Rules.
+            The saved rules in input order.
 
         Raises:
-            ValueError: If the update/create fails or if not all rules were updated/created.
+            ValueError: If validation fails or an update has no matching rule.
         """
         ...
 
@@ -3678,17 +3681,22 @@ class RulesAPI:
         *,
         override_expression_validation: bool = True,
     ) -> Rule | list[Rule]:
-        """Create a rule or update the rule with the same client key.
+        """Save one or more rule definitions.
+
+        Reusing a `client_key` updates the same rule. Omit the key to create a
+        new rule each time. To change only a few fields, use `update()`.
+        When creating new rules with and without keys, use separate calls.
 
         Args:
-            create: A RuleCreate object, a dictionary with configuration for the new rule, or a list of the previously mentioned objects.
-            override_expression_validation: When true, the rule will be created even if the expression is invalid.
+            create: A RuleCreate, a dictionary, or a sequence of either.
+            override_expression_validation: Allow saving rules with expression errors.
 
         Warnings:
-            SiftWarning: If not all rules are created.
+            SiftWarning: If fewer rules are returned than requested.
 
         Returns:
-            The created Rule (if a single dictionary or RuleCreate was provided) otherwise a list of the created rules.
+            One Rule for a single definition, or a list in input order for a
+            sequence, even if the sequence contains only one definition.
         """
         ...
 
@@ -3876,7 +3884,11 @@ class RulesAPI:
     def update(
         self, rule: Rule | str, update: RuleUpdate | dict, *, version_notes: str | None = None
     ) -> Rule:
-        """Update a Rule.
+        """Change only the supplied fields of a saved rule.
+
+        For example, `client.rules.update(rule, {"description": "New description"})`
+        keeps the existing action, channels, asset selection, and metadata.
+        The service does not allow edits to external rules.
 
         Args:
             rule: The Rule or rule ID to update.
