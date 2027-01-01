@@ -75,6 +75,16 @@ def stream(mock_client):
     return stream
 
 
+def test_load_telemetry_yaml():
+    example = runpy.run_path(str(EXAMPLES / "ingestion/load_yaml.py"))
+    config = example["ingestion_config"]
+    channel = config.flows[0].channels[0]
+    assert channel.enum_types == {"Off": 0, "On": 1}
+    (rule,) = example["rules"]
+    assert rule.channel_references[0].channel_identifier == channel.name
+    assert rule.client_key == "example-cooling-active"
+
+
 def test_stream_produces_one_temperature_excursion(example, stream, mock_client, capsys):
     samples = example("ingestion/stream.py")["SAMPLES"]
     assert "Run ID: example-run" in capsys.readouterr().out

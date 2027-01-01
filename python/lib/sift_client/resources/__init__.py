@@ -16,7 +16,7 @@ Resource APIs are the primary way to interact with Sift services. They provide:
 
 ## Synchronous vs Asynchronous APIs
 
-All resource APIs are available in both synchronous and asynchronous versions:
+Most resources support both interfaces. Streaming is async only.
 
 - **Synchronous APIs** (e.g., `AssetsAPI`) - Ideal for scripts, notebooks, and simple applications
 - **Asynchronous APIs** (e.g., `AssetsAPIAsync`) - Ideal for high-performance applications with concurrent operations

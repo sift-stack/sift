@@ -41,8 +41,8 @@ The `SiftConnectionConfig` provides access to additional configuration options s
 
 ### Using Synchronous and Asynchronous APIs
 
-The Sift client provides both synchronous and asynchronous versions of all APIs. You can choose the one that best fits
-your application's needs.
+For most resources, choose the synchronous or asynchronous API that best fits your application.
+Use the asynchronous API for streaming.
 
 #### Synchronous API
 

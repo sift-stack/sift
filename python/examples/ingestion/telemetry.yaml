@@ -1,0 +1,22 @@
+asset_name: example-vehicle
+ingestion_client_key: example-vehicle-cooling
+
+channels:
+  cooling: &cooling
+    name: cooling
+    data_type: enum
+    enum_types:
+      - {name: "Off", key: 0}
+      - {name: "On", key: 1}
+
+flows:
+  - name: vehicle_status
+    channels: [*cooling]
+
+rules:
+  - name: Cooling active
+    rule_client_key: example-cooling-active
+    type: review
+    expression: '$1 == "On"'
+    channel_references:
+      - $1: *cooling

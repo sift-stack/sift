@@ -51,7 +51,7 @@ extra:
     provider: mike
     alias: true
 
-# Kept out of the nav but still built so the old URL redirects to the guide.
+# Keep redirects for old bookmarks.
 not_in_nav: |
   /examples/ingestion.md
   /examples/pytest_plugin_quickstart.md
@@ -60,12 +60,12 @@ not_in_nav: |
 nav:
   - Home: index.md
   - Sift Client API
-  - Sift Py API
   - Examples:
       - Overview: examples/index.md
       - Client tour: examples/basic.ipynb
       - Send data:
           - Stream telemetry: examples/stream.md
+          - Load telemetry YAML: examples/load_yaml.md
           - Import files: examples/import_files.md
       - Work with channels:
           - Read channels: examples/read_channels.md
@@ -84,6 +84,7 @@ nav:
           - Running Modes: guides/pytest_plugin/running_modes.md
           - Report Structure: guides/pytest_plugin/report_structure.md
           - Pass/Fail Behavior: guides/pytest_plugin/pass_fail_behavior.md
+      - Migrate from sift_py to sift_client: &migration guides/migration.md
   - Changelog: changelog.md
 #  - Guides:
 #      - Logging
@@ -95,6 +96,7 @@ plugins:
   - mike: # For docs versioning
       deploy_prefix: 'python' # In case we want to use doc sites for other client libs too
   - mkdocs-jupyter:
+      ignore: ["guides/find_sift_py.py"]
       include_source: True
       execute: False
       ignore_h1_titles: True
@@ -137,17 +139,74 @@ plugins:
                   schema: false
 
   - api-autonav:
-      nav_section_title: Sift Py API
-      modules: [ lib/sift_py ]
-      exclude_private: true
-      nav_item_prefix: ""
-
-  - api-autonav:
       nav_section_title: Sift Client API
       modules: [ lib/sift_client ]
       exclude_private: true
       nav_item_prefix: ""
 
+  - redirects:
+      # Preserve the API pages published under v0.29.0/reference/sift_py/.
+      redirect_maps:
+        reference/sift_py.md: *migration
+        reference/sift_py/asset.md: *migration
+        reference/sift_py/asset/config.md: *migration
+        reference/sift_py/asset/service.md: *migration
+        reference/sift_py/calculated_channels.md: *migration
+        reference/sift_py/calculated_channels/config.md: *migration
+        reference/sift_py/calculated_channels/service.md: *migration
+        reference/sift_py/data.md: *migration
+        reference/sift_py/data/error.md: *migration
+        reference/sift_py/data/query.md: *migration
+        reference/sift_py/data/service.md: *migration
+        reference/sift_py/data_import.md: *migration
+        reference/sift_py/data_import/ch10.md: *migration
+        reference/sift_py/data_import/config.md: *migration
+        reference/sift_py/data_import/csv.md: *migration
+        reference/sift_py/data_import/hdf5.md: *migration
+        reference/sift_py/data_import/parquet.md: *migration
+        reference/sift_py/data_import/parquet_complex_types.md: *migration
+        reference/sift_py/data_import/rosbags.md: *migration
+        reference/sift_py/data_import/status.md: *migration
+        reference/sift_py/data_import/tdms.md: *migration
+        reference/sift_py/data_import/tempfile.md: *migration
+        reference/sift_py/data_import/time_format.md: *migration
+        reference/sift_py/error.md: *migration
+        reference/sift_py/file_attachment.md: *migration
+        reference/sift_py/file_attachment/entity.md: *migration
+        reference/sift_py/file_attachment/metadata.md: *migration
+        reference/sift_py/file_attachment/service.md: *migration
+        reference/sift_py/grpc.md: *migration
+        reference/sift_py/grpc/keepalive.md: *migration
+        reference/sift_py/grpc/transport.md: *migration
+        reference/sift_py/grpc/transport_test.md: *migration
+        reference/sift_py/ingestion.md: *migration
+        reference/sift_py/ingestion/buffer.md: *migration
+        reference/sift_py/ingestion/channel.md: *migration
+        reference/sift_py/ingestion/config.md: *migration
+        reference/sift_py/ingestion/config/telemetry.md: *migration
+        reference/sift_py/ingestion/config/yaml.md: *migration
+        reference/sift_py/ingestion/config/yaml/error.md: *migration
+        reference/sift_py/ingestion/config/yaml/load.md: *migration
+        reference/sift_py/ingestion/config/yaml/spec.md: *migration
+        reference/sift_py/ingestion/config/yaml/test_load.md: *migration
+        reference/sift_py/ingestion/flow.md: *migration
+        reference/sift_py/ingestion/manager.md: *migration
+        reference/sift_py/ingestion/rule.md: *migration
+        reference/sift_py/ingestion/rule/config.md: *migration
+        reference/sift_py/ingestion/service.md: *migration
+        reference/sift_py/report_templates.md: *migration
+        reference/sift_py/report_templates/config.md: *migration
+        reference/sift_py/report_templates/service.md: *migration
+        reference/sift_py/rest.md: *migration
+        reference/sift_py/rule.md: *migration
+        reference/sift_py/rule/config.md: *migration
+        reference/sift_py/rule/service.md: *migration
+        reference/sift_py/yaml.md: *migration
+        reference/sift_py/yaml/calculated_channels.md: *migration
+        reference/sift_py/yaml/channel.md: *migration
+        reference/sift_py/yaml/report_templates.md: *migration
+        reference/sift_py/yaml/rule.md: *migration
+        reference/sift_py/yaml/utils.md: *migration
 
 markdown_extensions:
   - admonition
