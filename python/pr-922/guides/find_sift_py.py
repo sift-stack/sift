@@ -4,6 +4,7 @@ import argparse
 import ast
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -38,9 +39,26 @@ REPLACEMENTS = {
 }
 
 
-def scan(source, location):
+def parse_cell(source):
+    lines = source.splitlines(keepends=True)
+    while True:
+        try:
+            return ast.parse("".join(lines))
+        except SyntaxError as exc:
+            # Mask only the IPython command that failed, preserving line numbers and indentation.
+            if not exc.lineno or exc.lineno > len(lines):
+                raise
+            line = lines[exc.lineno - 1]
+            command = re.match(r"([ \t]*)(?:%\w|!(?!=))", line)
+            if not command or line.rstrip().endswith("\\"):
+                raise
+            indent = "" if isinstance(exc, IndentationError) else command[1]
+            lines[exc.lineno - 1] = f"{indent}pass\n"
+
+
+def scan(source, location, *, notebook=False):
     try:
-        tree = ast.parse(source)
+        tree = parse_cell(source) if notebook else ast.parse(source)
     except SyntaxError as exc:
         print(f"{location}:{exc.lineno}: skipped ({exc.msg})", file=sys.stderr)
         return
@@ -83,7 +101,7 @@ def main():
                     continue
                 for index, cell in enumerate(json.loads(source)["cells"], 1):
                     if cell["cell_type"] == "code":
-                        scan("".join(cell["source"]), f"{path}:cell {index}")
+                        scan("".join(cell["source"]), f"{path}:cell {index}", notebook=True)
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 print(f"{path}: skipped ({exc})", file=sys.stderr)
 
